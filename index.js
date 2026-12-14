@@ -9,7 +9,7 @@
 (() => {
   const MODULE = 'the_company_companion';
   const BOT_NAME = 'THE COMPANY';
-  const DEFAULTS = { enabled: true, inject: true, dice: true, panel: true, bar: true, draw: true };
+  const DEFAULTS = { enabled: true, inject: true, dice: true, panel: true, bar: true, draw: true, qrInit: false };
   const CREW = [
     { n: '레이', e: 'Ray', c: '#5cff9d' },
     { n: '사일러스', e: 'Silas', c: '#b8c4cc' },
@@ -341,6 +341,29 @@
     applyPrompt();
   }
 
+  // ───── 퀵리플라이 세트 만들기 (QR 목록에서 켜고 끌 수 있게) ─────
+  const QR_ACT = 'THE COMPANY 행동', QR_MOON = 'THE COMPANY 위성';
+  async function makeQrSets(force) {
+    const api = globalThis.quickReplyApi;
+    if (!api) return false;
+    const s = settings();
+    if (s.qrInit && !force) return true;
+    const send = (t) => `/send ${t.replace(/\|/g, '｜')} | /trigger`;
+    try {
+      await api.createSet(QR_ACT, {});
+      ACTIONS.forEach(([label], i) => api.createQuickReply(QR_ACT, label, { message: send(ACTIONS_EN[i][1]), title: ACTIONS_EN[i][1] }));
+      await api.createSet(QR_MOON, {});
+      MOONS.forEach(([no, nm], i) => api.createQuickReply(QR_MOON, `${no} ${nm}`, { message: send(`I set the course for ${no}-${MOONS_EN[i][1]}.`), title: `${nm}(으)로 이동` }));
+      try { api.addGlobalSet(QR_ACT, true); } catch {}
+      try { api.addGlobalSet(QR_MOON, true); } catch {}
+      s.qrInit = true; s.bar = false;   // QR로 대신하니 자체 버튼 바는 끈다
+      ctx().saveSettingsDebounced();
+      showBar(false);
+      const box = document.querySelector('#tc-settings input[data-k="bar"]'); if (box) box.checked = false;
+      return true;
+    } catch (e) { console.error('[THE COMPANY Companion] QR 세트 생성 실패', e); return false; }
+  }
+
   // ───── 설정 화면 ─────
   function addSettings() {
     const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
@@ -358,6 +381,8 @@
           <label class="checkbox_label"><input type="checkbox" data-k="panel"> 📡 레이더 패널 버튼 보이기</label>
           <label class="checkbox_label"><input type="checkbox" data-k="bar"> 입력창 위 행동 버튼 바 보이기</label>
           <label class="checkbox_label"><input type="checkbox" data-k="draw"> 정규식을 허용 안 했을 때 상태창을 대신 그리기</label>
+          <div class="menu_button" id="tc-qr-make" style="margin-top:6px;">퀵리플라이 세트 다시 만들기</div>
+          <small style="opacity:.75">행동·위성 버튼은 퀵리플라이 세트(THE COMPANY 행동 / 위성)로 들어가요. 끄고 켜는 건 퀵리플라이 설정에서.</small>
         </div>
       </div>`;
     host.append(box);
@@ -365,10 +390,15 @@
       inp.checked = !!s[inp.dataset.k];
       inp.addEventListener('change', () => { settings()[inp.dataset.k] = inp.checked; ctx().saveSettingsDebounced(); refresh(); });
     });
+    box.querySelector('#tc-qr-make')?.addEventListener('click', async () => {
+      const ok = await makeQrSets(true);
+      if (typeof toastr !== 'undefined') ok ? toastr.success('퀵리플라이 세트를 만들었어요.') : toastr.warning('퀵리플라이 확장이 꺼져 있어요.');
+    });
   }
 
   function init() {
     const c = ctx();
+    setTimeout(() => makeQrSets(false), 1500);
     const ev = c.event_types || c.eventTypes;
     addSettings();
     roll();
