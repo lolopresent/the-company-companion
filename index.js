@@ -1,0 +1,283 @@
+// THE COMPANY Companion — 리썰 컴퍼니 봇 'THE COMPANY' 전용 보조 확장
+// 1) 직전 상태창(⟦STATUS …⟧)을 읽어 '확정 수치'로 매 턴 다시 짚어 준다 → 숫자 꼬임 방지
+// 2) 매 생성마다 진짜 난수로 판정 주사위(d20·d100)를 굴려 넣는다 → 공정한 판정
+// 3) 화면 오른쪽 아래 📡 버튼으로 레이더 패널(할당량·크루·인벤토리·주사위)을 연다
+// 4) 입력창 위에 행동 버튼 바를 띄운다(퀵리플라이 없이, 누르면 바로 답)
+
+(() => {
+  const MODULE = 'the_company_companion';
+  const BOT_NAME = 'THE COMPANY';
+  const DEFAULTS = { enabled: true, inject: true, dice: true, panel: true, bar: true };
+  const CREW = [
+    { n: '레이', c: '#5cff9d' },
+    { n: '사일러스', c: '#b8c4cc' },
+    { n: '핀', c: '#ffc94a' },
+    { n: '노아', c: '#a9c7ff' },
+  ];
+
+  const ctx = () => SillyTavern.getContext();
+  const settings = () => {
+    const all = ctx().extensionSettings;
+    all[MODULE] = Object.assign({}, DEFAULTS, all[MODULE] || {});
+    return all[MODULE];
+  };
+
+  const F = '([^|⟧]*?)';
+  const S = '\\s*\\|\\s*';
+  const crewPart = CREW.map(c => `${c.n} (\\S+) ([^|⟧]*?) ♥([^|⟧]*?)`).join(S);
+  const STATUS_RE = new RegExp(
+    `⟦STATUS Q(\\d+) D-(\\d+) ${F}${S}${F}${S}${F}${S}📍${F}${S}◈${F}${S}📋${F}${S}` +
+    `할당량 ([^|⟧/]*?)/([^|⟧]*?) \\(([^)]*)%\\)${S}함선 ₡${F}${S}크레딧 ${F}${S}HP ${F}${S}${F}${S}공포 ${F}${S}⚖${F}lb${S}` +
+    `🎒${F}${S}⚙${F}${S}${crewPart}${S}⚠${F}${S}☠${F}⟧`);
+
+  let state = null;      // 마지막으로 읽은 상태
+  let rawLine = '';      // 마지막 상태창 원문
+  let lastDice = null;   // { d20, d100 }
+
+  function isActive() {
+    const c = ctx();
+    return settings().enabled && typeof c.name2 === 'string' && c.name2.trim().toUpperCase() === BOT_NAME;
+  }
+
+  function parse(line) {
+    const m = line.match(STATUS_RE);
+    if (!m) return null;
+    const crew = CREW.map((c, i) => ({ name: c.n, color: c.c, hp: m[20 + i * 3], loc: m[21 + i * 3], aff: m[22 + i * 3] }));
+    return {
+      q: m[1], d: m[2], time: m[3], moon: m[4], weather: m[5], loc: m[6], clue: m[7], mission: m[8],
+      sold: m[9], goal: m[10], pct: m[11], scrap: m[12], credits: m[13],
+      hp: m[14], stamina: m[15], fear: m[16], weight: m[17],
+      inv: m[18].split(',').map(s => s.trim()), util: m[19], crew, warn: m[32], death: m[33],
+    };
+  }
+
+  function readLatest() {
+    state = null; rawLine = '';
+    const chat = ctx().chat || [];
+    for (let i = chat.length - 1; i >= 0; i--) {
+      const msg = chat[i];
+      if (!msg || msg.is_user || typeof msg.mes !== 'string') continue;
+      const hit = msg.mes.match(/⟦STATUS [^⟧]*⟧/g);
+      if (!hit) continue;
+      const line = hit[hit.length - 1];
+      const parsed = parse(line);
+      if (parsed) { state = parsed; rawLine = line; break; }
+    }
+  }
+
+  function roll() {
+    const a = new Uint32Array(2);
+    crypto.getRandomValues(a);
+    lastDice = { d20: (a[0] % 20) + 1, d100: (a[1] % 100) + 1 };
+  }
+
+  function buildPrompt() {
+    const s = settings();
+    const parts = [];
+    if (s.inject && rawLine) {
+      parts.push('[확정 상태 · 직전 상태창 기준] 아래 값에서 이번 턴에 실제로 일어난 변화만 더하고 빼서 새 상태창을 쓸 것. 근거 없이 숫자를 바꾸지 말 것.\n' + rawLine);
+    }
+    if (s.dice && lastDice) {
+      parts.push(`[이번 턴 판정 주사위] d20=${lastDice.d20}, d100=${lastDice.d100}. 위험한 행동의 성패, 랜덤 이벤트·회사 의뢰 발생, 부활 판정이 필요하면 이 값을 따른다(d20: 1~5 나쁨, 6~14 대가 있는 성공, 15~20 좋음). 주사위 값은 서술에 드러내지 않는다.`);
+    }
+    return parts.join('\n\n');
+  }
+
+  function applyPrompt() {
+    const c = ctx();
+    const text = isActive() ? buildPrompt() : '';
+    // position 1 = 채팅 안, depth 1, scan=false, role 0 = system
+    c.setExtensionPrompt(MODULE, text, 1, 1, false, 0);
+  }
+
+  // ───── 패널 ─────
+  let raf = 0, sweep = 0;
+  const $ = (sel) => document.querySelector(sel);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  function ensurePanel() {
+    if ($('#tc-fab')) return;
+    const fab = document.createElement('button');
+    fab.id = 'tc-fab'; fab.type = 'button'; fab.title = 'THE COMPANY 레이더'; fab.textContent = '📡';
+    const panel = document.createElement('div');
+    panel.id = 'tc-panel'; panel.hidden = true;
+    panel.innerHTML = `
+      <div class="tc-head"><b>◉ THE COMPANY</b><button type="button" id="tc-close" aria-label="닫기">✕</button></div>
+      <canvas id="tc-radar" width="240" height="240"></canvas>
+      <div id="tc-body"></div>
+      <div class="tc-dice"><span id="tc-dice-text">🎲 —</span><button type="button" id="tc-reroll">다시 굴리기</button></div>`;
+    document.body.append(fab, panel);
+    fab.addEventListener('click', () => { panel.hidden = !panel.hidden; if (!panel.hidden) { render(); loop(); } else cancelAnimationFrame(raf); });
+    panel.querySelector('#tc-close').addEventListener('click', () => { panel.hidden = true; cancelAnimationFrame(raf); });
+    panel.querySelector('#tc-reroll').addEventListener('click', () => { roll(); applyPrompt(); render(); });
+  }
+
+  function hash(str) { let h = 2166136261; for (const ch of String(str)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+
+  function dotPos(c) {
+    const loc = String(c.loc);
+    if (/터미널|함선|창가|옷장|화물칸|궤도/.test(loc)) return { r: 0.12, a: hash(c.name) % 360 };
+    const h = hash(loc + c.name);
+    return { r: 0.35 + (h % 55) / 100, a: (h >> 8) % 360 };
+  }
+
+  function draw() {
+    const cv = $('#tc-radar'); if (!cv) return;
+    const g = cv.getContext('2d'); const W = cv.width, R = W / 2 - 6;
+    g.clearRect(0, 0, W, W);
+    g.fillStyle = '#06140b'; g.beginPath(); g.arc(W / 2, W / 2, R, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#1f6b40'; g.lineWidth = 1;
+    for (const f of [1, 0.66, 0.33]) { g.beginPath(); g.arc(W / 2, W / 2, R * f, 0, Math.PI * 2); g.stroke(); }
+    g.beginPath(); g.moveTo(6, W / 2); g.lineTo(W - 6, W / 2); g.moveTo(W / 2, 6); g.lineTo(W / 2, W - 6); g.stroke();
+    const grd = g.createConicGradient ? g.createConicGradient(sweep, W / 2, W / 2) : null;
+    if (grd) {
+      grd.addColorStop(0, 'rgba(92,255,157,.35)'); grd.addColorStop(0.12, 'rgba(92,255,157,0)'); grd.addColorStop(1, 'rgba(92,255,157,0)');
+      g.fillStyle = grd; g.beginPath(); g.arc(W / 2, W / 2, R, 0, Math.PI * 2); g.fill();
+    }
+    g.font = 'bold 11px sans-serif';
+    if (state) {
+      for (const c of state.crew) {
+        if (String(c.hp).includes('☠')) continue;
+        const p = dotPos(c); const x = W / 2 + Math.cos(p.a * Math.PI / 180) * R * p.r; const y = W / 2 + Math.sin(p.a * Math.PI / 180) * R * p.r;
+        g.fillStyle = c.color; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); g.fillText(c.name, x + 7, y + 4);
+      }
+      if (state.warn && !/없음/.test(state.warn)) {
+        const h = hash(state.warn); const a = (h % 360) * Math.PI / 180; const x = W / 2 + Math.cos(a) * R * 0.8, y = W / 2 + Math.sin(a) * R * 0.8;
+        g.globalAlpha = 0.5 + 0.5 * Math.sin(Date.now() / 220); g.fillStyle = '#ff4b3a'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+      }
+    }
+    g.fillStyle = '#5cff9d'; g.beginPath(); g.arc(W / 2, W / 2, 4, 0, Math.PI * 2); g.fill();
+  }
+
+  function loop() {
+    cancelAnimationFrame(raf);
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const tick = () => { sweep += 0.03; draw(); if (!$('#tc-panel')?.hidden && !reduce) raf = requestAnimationFrame(tick); };
+    tick();
+  }
+
+  function render() {
+    const body = $('#tc-body'); if (!body) return;
+    $('#tc-dice-text').textContent = lastDice ? `🎲 d20 ${lastDice.d20} · d100 ${lastDice.d100}` : '🎲 —';
+    if (!state) { body.innerHTML = '<p class="tc-dim">아직 상태창이 없어요.</p>'; return; }
+    const s = state; const pct = Math.max(0, Math.min(100, parseInt(s.pct, 10) || 0));
+    body.innerHTML = `
+      <div class="tc-row tc-dim">Q${esc(s.q)} · D-${esc(s.d)} · ${esc(s.time)}</div>
+      <div class="tc-row">${esc(s.moon)} · ${esc(s.weather)}</div>
+      <div class="tc-row"><span>할당량 <b class="tc-o">${esc(s.sold)}</b>/${esc(s.goal)}</span><span class="tc-dim">₡${esc(s.credits)}</span></div>
+      <div class="tc-bar"><i style="width:${pct}%"></i></div>
+      <div class="tc-row"><span>나 HP ${esc(s.hp)}</span><span class="tc-dim">공포 ${esc(s.fear)} · ⚖${esc(s.weight)}lb</span></div>
+      <div class="tc-inv">${s.inv.map(x => `<span>${esc(x)}</span>`).join('')}<span class="tc-u">⚙ ${esc(s.util)}</span></div>
+      ${s.crew.map(c => `<div class="tc-row tc-crew"><span><b style="color:${c.color}">${esc(c.name)}</b> <span class="tc-dim">${esc(c.loc)}</span></span><span>${String(c.hp).includes('☠') ? '☠' : 'HP ' + esc(c.hp)} · <span class="tc-h">♥${esc(c.aff)}</span></span></div>`).join('')}
+      <div class="tc-row tc-dim">◈ 단서 ${esc(s.clue)} · 📋 ${esc(s.mission)}</div>
+      <div class="tc-warn">⚠ ${esc(s.warn)}</div>`;
+  }
+
+  function showPanel(on) {
+    const fab = $('#tc-fab'), panel = $('#tc-panel');
+    if (fab) fab.hidden = !on;
+    if (panel && !on) { panel.hidden = true; cancelAnimationFrame(raf); }
+  }
+
+
+  // ───── 행동 버튼 바 ─────
+  const ACTIONS = [
+    ['🖥️ 터미널', '터미널 앞으로 가서 경로 선택 화면을 띄운다.'],
+    ['🖐️ 줍기', '눈앞에 보이는 스크랩 중 제일 값나가 보이는 걸 줍는다.'],
+    ['🔍 스캔', '스캐너를 켜서 주변을 스캔한다.'],
+    ['🫥 숨기', '가장 가까운 엄폐물 뒤에 숨어 숨을 죽인다.'],
+    ['🏃 도망', '뒤도 돌아보지 않고 가장 가까운 출구로 전력 질주한다.'],
+    ['🚀 이륙', '레이에게 지금 이륙하자고 말한다.'],
+  ];
+  const MOONS = [['41','익스페리멘테이션'],['220','어슈어런스'],['56','보우'],['21','오펜스'],['61','마치'],['20','아다만스'],['85','렌드'],['7','다인'],['8','타이탄'],['68','아티피스'],['5','엠브리온'],['71','고르디온']];
+  let busy = false;
+
+  async function sendAndReply(text) {
+    if (busy) return;
+    const c = ctx();
+    const cmd = `/send ${text.replace(/\|/g, '｜')} | /trigger`;
+    busy = true; document.querySelectorAll('#tc-bar button').forEach(b => b.disabled = true);
+    try {
+      if (typeof c.executeSlashCommandsWithOptions === 'function') await c.executeSlashCommandsWithOptions(cmd);
+      else if (typeof c.executeSlashCommands === 'function') await c.executeSlashCommands(cmd);
+      else console.warn('[THE COMPANY Companion] 슬래시 명령을 실행할 수 없어요.');
+    } catch (e) { console.error('[THE COMPANY Companion]', e); }
+    finally { busy = false; document.querySelectorAll('#tc-bar button').forEach(b => b.disabled = false); }
+  }
+
+  function ensureBar() {
+    if ($('#tc-bar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'tc-bar';
+    bar.innerHTML = ACTIONS.map(([l], i) => `<button type="button" data-i="${i}">${l}</button>`).join('') +
+      `<button type="button" id="tc-moon-btn" aria-expanded="false">🌙 위성</button>` +
+      `<div id="tc-moons" hidden>${MOONS.map(([no, nm]) => `<button type="button" data-no="${no}" data-nm="${nm}">${no} ${nm}</button>`).join('')}</div>`;
+    const form = document.getElementById('send_form');
+    if (form) form.prepend(bar); else document.body.append(bar);
+    bar.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.id === 'tc-moon-btn') { const m = $('#tc-moons'); m.hidden = !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); return; }
+      if (b.dataset.no) { $('#tc-moons').hidden = true; $('#tc-moon-btn').setAttribute('aria-expanded', 'false'); sendAndReply(`경로를 ${b.dataset.no}-${b.dataset.nm}(으)로 설정한다.`); return; }
+      if (b.dataset.i !== undefined) sendAndReply(ACTIONS[+b.dataset.i][1]);
+    });
+  }
+
+  function showBar(on) { const b = $('#tc-bar'); if (b) b.hidden = !on; }
+
+  function refresh() {
+    readLatest();
+    const active = isActive();
+    if (active && settings().panel) { ensurePanel(); showPanel(true); render(); } else showPanel(false);
+    if (active && settings().bar) { ensureBar(); showBar(true); } else showBar(false);
+    applyPrompt();
+  }
+
+  // ───── 설정 화면 ─────
+  function addSettings() {
+    const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+    if (!host || document.getElementById('tc-settings')) return;
+    const s = settings();
+    const box = document.createElement('div');
+    box.id = 'tc-settings';
+    box.innerHTML = `
+      <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header"><b>THE COMPANY Companion</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
+        <div class="inline-drawer-content">
+          <label class="checkbox_label"><input type="checkbox" data-k="enabled"> 사용 (캐릭터 이름이 THE COMPANY일 때만 작동)</label>
+          <label class="checkbox_label"><input type="checkbox" data-k="inject"> 직전 상태창을 확정 수치로 매 턴 다시 짚기</label>
+          <label class="checkbox_label"><input type="checkbox" data-k="dice"> 판정 주사위 넣기</label>
+          <label class="checkbox_label"><input type="checkbox" data-k="panel"> 📡 레이더 패널 버튼 보이기</label>
+          <label class="checkbox_label"><input type="checkbox" data-k="bar"> 입력창 위 행동 버튼 바 보이기</label>
+        </div>
+      </div>`;
+    host.append(box);
+    box.querySelectorAll('input[data-k]').forEach(inp => {
+      inp.checked = !!s[inp.dataset.k];
+      inp.addEventListener('change', () => { settings()[inp.dataset.k] = inp.checked; ctx().saveSettingsDebounced(); refresh(); });
+    });
+  }
+
+  function init() {
+    const c = ctx();
+    const ev = c.event_types || c.eventTypes;
+    addSettings();
+    roll();
+    for (const name of ['CHAT_CHANGED', 'MESSAGE_RECEIVED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'CHARACTER_MESSAGE_RENDERED']) {
+      if (ev[name]) c.eventSource.on(ev[name], () => setTimeout(refresh, 0));
+    }
+    if (ev.GENERATION_STARTED) {
+      c.eventSource.on(ev.GENERATION_STARTED, (_type, _opts, dryRun) => {
+        if (dryRun || !isActive()) return;
+        if (settings().dice) roll();
+        readLatest(); applyPrompt(); render();
+      });
+    }
+    refresh();
+  }
+
+  const start = () => { try { init(); } catch (e) { console.error('[THE COMPANY Companion]', e); } };
+  const c0 = SillyTavern.getContext();
+  const ev0 = c0.event_types || c0.eventTypes;
+  if (ev0 && ev0.APP_READY) c0.eventSource.once ? c0.eventSource.once(ev0.APP_READY, start) : c0.eventSource.on(ev0.APP_READY, start);
+  else jQuery(start);
+})();
