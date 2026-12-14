@@ -3,11 +3,12 @@
 // 2) 매 생성마다 진짜 난수로 판정 주사위(d20·d100)를 굴려 넣는다 → 공정한 판정
 // 3) 화면 오른쪽 아래 📡 버튼으로 레이더 패널(할당량·크루·인벤토리·주사위)을 연다
 // 4) 입력창 위에 행동 버튼 바를 띄운다(퀵리플라이 없이, 누르면 바로 답)
+// 5) 카드 속 정규식이 아직 허용 안 됐으면, 한 줄 상태창(⟦…⟧)을 확장이 대신 카드 모양으로 그려 준다
 
 (() => {
   const MODULE = 'the_company_companion';
   const BOT_NAME = 'THE COMPANY';
-  const DEFAULTS = { enabled: true, inject: true, dice: true, panel: true, bar: true };
+  const DEFAULTS = { enabled: true, inject: true, dice: true, panel: true, bar: true, draw: true };
   const CREW = [
     { n: '레이', c: '#5cff9d' },
     { n: '사일러스', c: '#b8c4cc' },
@@ -180,6 +181,36 @@
   }
 
 
+
+  // ───── 정규식 대신 그리기 ─────
+  function toRegex(str) {
+    const m = String(str).match(/(\/?)(.+)\1([a-z]*)/i);
+    try { return m ? new RegExp(m[2], m[3]) : new RegExp(str); } catch { return null; }
+  }
+  function scopedAllowed(ch) {
+    const list = ctx().extensionSettings?.character_allowed_regex;
+    return Array.isArray(list) && ch?.avatar && list.includes(ch.avatar);
+  }
+  function drawFallback() {
+    const c = ctx();
+    if (!isActive() || !settings().draw) return;
+    const ch = c.characters?.[c.characterId];
+    // 정규식이 제대로 돌았다면 화면에 ⟦…⟧가 남지 않으므로, 남아 있을 때만 대신 그린다
+    const scripts = (ch?.data?.extensions?.regex_scripts || []).filter(r => !r.promptOnly);
+    if (!scripts.length) return;
+    document.querySelectorAll('#chat .mes .mes_text').forEach(el => {
+      if (!el.innerHTML.includes('⟦')) return;
+      if (el.dataset.tcDrawn === el.innerHTML.length + '') return;
+      let html = el.innerHTML;
+      for (const r of scripts) {
+        const re = toRegex(r.findRegex); if (!re) continue;
+        if (r.scriptName.includes('무전')) continue;
+        html = html.replace(re, r.replaceString.replace(/\{\{user\}\}/g, c.name1 || '나'));
+      }
+      if (html !== el.innerHTML) { el.innerHTML = html; el.dataset.tcDrawn = html.length + ''; }
+    });
+  }
+
   // ───── 행동 버튼 바 ─────
   const ACTIONS = [
     ['🖥️ 터미널', '터미널 앞으로 가서 경로 선택 화면을 띄운다.'],
@@ -229,6 +260,7 @@
     const active = isActive();
     if (active && settings().panel) { ensurePanel(); showPanel(true); render(); } else showPanel(false);
     if (active && settings().bar) { ensureBar(); showBar(true); } else showBar(false);
+    drawFallback();
     applyPrompt();
   }
 
@@ -248,6 +280,7 @@
           <label class="checkbox_label"><input type="checkbox" data-k="dice"> 판정 주사위 넣기</label>
           <label class="checkbox_label"><input type="checkbox" data-k="panel"> 📡 레이더 패널 버튼 보이기</label>
           <label class="checkbox_label"><input type="checkbox" data-k="bar"> 입력창 위 행동 버튼 바 보이기</label>
+          <label class="checkbox_label"><input type="checkbox" data-k="draw"> 정규식을 허용 안 했을 때 상태창을 대신 그리기</label>
         </div>
       </div>`;
     host.append(box);
@@ -262,8 +295,8 @@
     const ev = c.event_types || c.eventTypes;
     addSettings();
     roll();
-    for (const name of ['CHAT_CHANGED', 'MESSAGE_RECEIVED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'CHARACTER_MESSAGE_RENDERED']) {
-      if (ev[name]) c.eventSource.on(ev[name], () => setTimeout(refresh, 0));
+    for (const name of ['CHAT_CHANGED', 'MESSAGE_RECEIVED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'MESSAGE_UPDATED', 'CHARACTER_MESSAGE_RENDERED', 'MORE_MESSAGES_LOADED']) {
+      if (ev[name]) c.eventSource.on(ev[name], () => { setTimeout(refresh, 0); setTimeout(drawFallback, 120); });
     }
     if (ev.GENERATION_STARTED) {
       c.eventSource.on(ev.GENERATION_STARTED, (_type, _opts, dryRun) => {
