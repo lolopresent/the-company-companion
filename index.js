@@ -220,6 +220,40 @@
     });
   }
 
+  // ───── 번역 켜도 상태창 유지 ─────
+  // 번역 확장은 화면에 번역문(display_text)을 띄우는데, 그때 ⟦…⟧ 줄도 번역돼서 정규식이 못 알아본다.
+  // 원문(msg.mes)의 ⟦…⟧ 줄을 카드 정규식으로 그려서 번역문 위아래에 다시 붙인다.
+  function restoreTranslated() {
+    const c = ctx();
+    if (!isActive()) return;
+    const ch = c.characters?.[c.characterId];
+    const scripts = (ch?.data?.extensions?.regex_scripts || []).filter(r => !r.promptOnly && !/무전|Radio/.test(r.scriptName));
+    if (!scripts.length) return;
+    const render = (t) => {
+      let h = t;
+      for (const r of scripts) { const re = toRegex(r.findRegex); if (re) h = h.replace(re, r.replaceString.replace(/\{\{user\}\}/g, c.name1 || '')); }
+      return h.includes('⟦') ? '' : h;
+    };
+    document.querySelectorAll('#chat .mes[mesid]').forEach(m => {
+      const msg = c.chat?.[Number(m.getAttribute('mesid'))];
+      if (!msg || msg.is_user || typeof msg.mes !== 'string' || !msg.extra?.display_text) return;
+      const tags = msg.mes.match(/⟦[^⟧]*⟧/g); if (!tags) return;
+      const el = m.querySelector('.mes_text'); if (!el || el.querySelector('.tc-restored, .tc-crt, .custom-tc-crt')) return;
+      const body = el.innerHTML.replace(/[⟦\[]{1,2}\s*(?:STATUS|ROUTE|LANDING|GET|DROP|REPORT|RADAR|ENCOUNTER|ENDING|FINAL|상태|경로|착륙)[^⟧\]]*[⟧\]]{1,2}/gi, '').replace(/⟦[^⟧]*⟧/g, '');
+      const top = tags.filter(t => t.startsWith('⟦LANDING')).map(render).join('');
+      const bottom = tags.filter(t => !t.startsWith('⟦LANDING')).map(render).join('');
+      el.innerHTML = (top ? `<div class="tc-restored">${top}</div>` : '') + body + (bottom ? `<div class="tc-restored">${bottom}</div>` : '');
+    });
+  }
+  let restoreTimer = 0;
+  function watchChat() {
+    const chat = document.getElementById('chat');
+    if (!chat || chat.dataset.tcWatch) return;
+    chat.dataset.tcWatch = '1';
+    new MutationObserver(() => { clearTimeout(restoreTimer); restoreTimer = setTimeout(restoreTranslated, 150); })
+      .observe(chat, { childList: true, subtree: true, characterData: true });
+  }
+
   // ───── 행동 버튼 바 ─────
   const ACTIONS = [
     ['🖥️ 터미널', '터미널 앞으로 가서 경로 선택 화면을 띄운다.'],
@@ -303,7 +337,7 @@
     if (active && settings().panel) { ensurePanel(); showPanel(true); render(); } else showPanel(false);
     if (active && settings().bar) { ensureBar(); showBar(true); } else showBar(false);
     drawFallback();
-    if (active) bindMoonClicks();
+    if (active) { bindMoonClicks(); watchChat(); restoreTranslated(); }
     applyPrompt();
   }
 
