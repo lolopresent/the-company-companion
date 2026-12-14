@@ -33,3 +33,12 @@
 @keyframes tc-jit{0%{transform:translate(0,0)}25%{transform:translate(.6px,-.4px)}50%{transform:translate(-.5px,.3px)}75%{transform:translate(.3px,.5px)}100%{transform:translate(0,0)}}
 @keyframes tc-flk{0%,100%{opacity:1}41%{opacity:.55}42%{opacity:1}77%{opacity:.75}78%{opacity:1}}
 @media (prefers-reduced-motion:reduce){.custom-tc-radio,.tc-radio{animation:none}}
+
+.custom-tc-moon:hover,.tc-moon:hover{background:rgba(92,255,157,.10)}
+.custom-tc-blink,.tc-blink{animation:tc-alert 1.6s steps(1) infinite}
+@keyframes tc-alert{0%,100%{opacity:1}50%{opacity:.55}}
+.custom-tc-cursor,.tc-cursor{animation:tc-cur 1s steps(1) infinite}
+@keyframes tc-cur{50%{opacity:0}}
+.custom-tc-crt,.tc-crt{animation:tc-crt 6s infinite}
+@keyframes tc-crt{0%,100%{filter:brightness(1)}48%{filter:brightness(1)}49%{filter:brightness(1.25)}50%{filter:brightness(.9)}51%{filter:brightness(1)}}
+@media (prefers-reduced-motion:reduce){.custom-tc-blink,.tc-blink,.custom-tc-cursor,.tc-cursor,.custom-tc-crt,.tc-crt{animation:none}}

@@ -3,6 +3,7 @@
 // 2) 매 생성마다 진짜 난수로 판정 주사위(d20·d100)를 굴려 넣는다 → 공정한 판정
 // 3) 화면 오른쪽 아래 📡 버튼으로 레이더 패널(할당량·크루·인벤토리·주사위)을 연다
 // 4) 입력창 위에 행동 버튼 바를 띄운다(퀵리플라이 없이, 누르면 바로 답)
+// 6) 경로 화면의 위성 줄을 누르면 바로 그 위성으로 출발
 // 5) 카드 속 정규식이 아직 허용 안 됐으면, 한 줄 상태창(⟦…⟧)을 확장이 대신 카드 모양으로 그려 준다
 
 (() => {
@@ -254,6 +255,24 @@
     });
   }
 
+  function bindMoonClicks() {
+    const chat = document.getElementById('chat');
+    if (!chat || chat.dataset.tcMoon) return;
+    chat.dataset.tcMoon = '1';
+    chat.addEventListener('click', (e) => {
+      if (!isActive()) return;
+      const row = e.target.closest('.tc-moon, .custom-tc-moon');
+      if (!row) return;
+      const spans = row.querySelectorAll(':scope > span');
+      const no = row.dataset.no || (spans[0]?.textContent || '').trim();
+      const nm = row.dataset.nm || (spans[1]?.firstChild?.textContent || '').trim();
+      if (!no || !nm) return;
+      e.preventDefault();
+      row.style.background = 'rgba(92,255,157,.15)';
+      sendAndReply(`경로를 ${no}-${nm}(으)로 설정한다.`);
+    });
+  }
+
   function showBar(on) { const b = $('#tc-bar'); if (b) b.hidden = !on; }
 
   function refresh() {
@@ -262,6 +281,7 @@
     if (active && settings().panel) { ensurePanel(); showPanel(true); render(); } else showPanel(false);
     if (active && settings().bar) { ensureBar(); showBar(true); } else showBar(false);
     drawFallback();
+    if (active) bindMoonClicks();
     applyPrompt();
   }
 
