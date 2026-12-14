@@ -199,12 +199,13 @@
     const scripts = (ch?.data?.extensions?.regex_scripts || []).filter(r => !r.promptOnly);
     if (!scripts.length) return;
     document.querySelectorAll('#chat .mes .mes_text').forEach(el => {
-      if (!el.innerHTML.includes('⟦')) return;
+      const raw = el.innerHTML;
+      if (!raw.includes('⟦') && !(raw.includes('『') && !raw.includes('tc-radio'))) return;
       if (el.dataset.tcDrawn === el.innerHTML.length + '') return;
       let html = el.innerHTML;
       for (const r of scripts) {
         const re = toRegex(r.findRegex); if (!re) continue;
-        if (r.scriptName.includes('무전')) continue;
+        if (r.scriptName.includes('무전') && html.includes('tc-radio')) continue;
         html = html.replace(re, r.replaceString.replace(/\{\{user\}\}/g, c.name1 || '나'));
       }
       if (html !== el.innerHTML) { el.innerHTML = html; el.dataset.tcDrawn = html.length + ''; }

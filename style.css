@@ -1,3 +1,4 @@
+@import url('https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css');
 #tc-fab{position:fixed;right:14px;bottom:160px;z-index:3000;width:46px;height:46px;border-radius:50%;border:1px solid #1f6b40;background:#070c09;color:#5cff9d;font-size:22px;cursor:pointer;box-shadow:0 0 16px rgba(92,255,157,.25)}
 #tc-fab:focus-visible{outline:2px solid #ff6a1a}
 #tc-panel{position:fixed;right:14px;bottom:216px;z-index:3000;width:min(300px,calc(100vw - 28px));max-height:calc(100vh - 240px);overflow:auto;background:#070c09;border:1px solid #1f6b40;border-radius:12px;padding:12px;color:#d7e6dc;font:12.5px/1.5 sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)}
@@ -27,3 +28,8 @@
 #tc-bar button:focus-visible{outline:2px solid #ff6a1a}
 #tc-moons{position:absolute;left:8px;right:8px;bottom:calc(100% + 4px);z-index:3001;display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:#070c09;border:1px solid #1f6b40;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
 #tc-moons[hidden]{display:none}
+
+.custom-tc-radio,.tc-radio{display:inline-block;position:relative;animation:tc-jit .22s steps(2) infinite,tc-flk 3.2s steps(1) infinite}
+@keyframes tc-jit{0%{transform:translate(0,0)}25%{transform:translate(.6px,-.4px)}50%{transform:translate(-.5px,.3px)}75%{transform:translate(.3px,.5px)}100%{transform:translate(0,0)}}
+@keyframes tc-flk{0%,100%{opacity:1}41%{opacity:.55}42%{opacity:1}77%{opacity:.75}78%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.custom-tc-radio,.tc-radio{animation:none}}
