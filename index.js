@@ -50,9 +50,9 @@
   function parse(line) {
     const m = line.match(STATUS_RE);
     if (!m) return null;
-    const crew = CREW.map((c, i) => ({ name: isEn() ? c.e : c.n, color: c.c, hp: m[20 + i * 3], loc: m[21 + i * 3], aff: m[22 + i * 3] }));
+    const crew = CREW.map((c, i) => ({ name: isEn() ? c.e : c.n, color: c.c, hp: m[20 + i * 3], loc: (m[21 + i * 3] || '').replace(/^@\d\s*/, ''), aff: m[22 + i * 3] }));
     return {
-      q: m[1], d: m[2], time: m[3], moon: m[4], weather: m[5], loc: m[6], clue: m[7], mission: m[8],
+      q: m[1], d: m[2], time: m[3], moon: m[4], weather: m[5], loc: (m[6] || '').replace(/^@\d\s*/, ''), clue: m[7], mission: m[8],
       sold: m[9], goal: m[10], pct: m[11], scrap: m[12], credits: m[13],
       hp: m[14], stamina: m[15], fear: m[16], weight: m[17],
       inv: m[18].split(',').map(s => s.trim()), util: m[19], crew, warn: m[32], death: m[33],
