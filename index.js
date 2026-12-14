@@ -11,10 +11,10 @@
   const BOT_NAME = 'THE COMPANY';
   const DEFAULTS = { enabled: true, inject: true, dice: true, panel: true, bar: true, draw: true };
   const CREW = [
-    { n: '레이', c: '#5cff9d' },
-    { n: '사일러스', c: '#b8c4cc' },
-    { n: '핀', c: '#ffc94a' },
-    { n: '노아', c: '#a9c7ff' },
+    { n: '레이', e: 'Ray', c: '#5cff9d' },
+    { n: '사일러스', e: 'Silas', c: '#b8c4cc' },
+    { n: '핀', e: 'Finn', c: '#ffc94a' },
+    { n: '노아', e: 'Noah', c: '#a9c7ff' },
   ];
 
   const ctx = () => SillyTavern.getContext();
@@ -26,15 +26,21 @@
 
   const F = '([^|⟧]*?)';
   const S = '\\s*\\|\\s*';
-  const crewPart = CREW.map(c => `${c.n} (\\S+) ([^|⟧]*?) ♥([^|⟧]*?)`).join(S);
+  const crewPart = CREW.map(c => `(?:${c.n}|${c.e}) (\\S+) ([^|⟧]*?) ♥([^|⟧]*?)`).join(S);
   const STATUS_RE = new RegExp(
     `⟦STATUS Q(\\d+) D-(\\d+) ${F}${S}${F}${S}${F}${S}📍${F}${S}◈${F}${S}📋${F}${S}` +
-    `할당량 ([^|⟧/]*?)/([^|⟧]*?) \\(([^)]*)%\\)${S}함선 ₡${F}${S}크레딧 ${F}${S}HP ${F}${S}${F}${S}공포 ${F}${S}⚖${F}lb${S}` +
+    `(?:할당량|Quota) ([^|⟧/]*?)/([^|⟧]*?) \\(([^)]*)%\\)${S}(?:함선|Ship) ₡${F}${S}(?:크레딧|Credits) ${F}${S}HP ${F}${S}${F}${S}(?:공포|Fear) ${F}${S}⚖${F}lb${S}` +
     `🎒${F}${S}⚙${F}${S}${crewPart}${S}⚠${F}${S}☠${F}⟧`);
 
   let state = null;      // 마지막으로 읽은 상태
   let rawLine = '';      // 마지막 상태창 원문
   let lastDice = null;   // { d20, d100 }
+
+  function isEn() {
+    const c = ctx(); const ch = c.characters?.[c.characterId];
+    const tags = ch?.data?.tags || ch?.tags || [];
+    return (Array.isArray(tags) && tags.includes('English')) || /-en$/.test(ch?.data?.character_version || '');
+  }
 
   function isActive() {
     const c = ctx();
@@ -44,7 +50,7 @@
   function parse(line) {
     const m = line.match(STATUS_RE);
     if (!m) return null;
-    const crew = CREW.map((c, i) => ({ name: c.n, color: c.c, hp: m[20 + i * 3], loc: m[21 + i * 3], aff: m[22 + i * 3] }));
+    const crew = CREW.map((c, i) => ({ name: isEn() ? c.e : c.n, color: c.c, hp: m[20 + i * 3], loc: m[21 + i * 3], aff: m[22 + i * 3] }));
     return {
       q: m[1], d: m[2], time: m[3], moon: m[4], weather: m[5], loc: m[6], clue: m[7], mission: m[8],
       sold: m[9], goal: m[10], pct: m[11], scrap: m[12], credits: m[13],
@@ -77,10 +83,11 @@
     const s = settings();
     const parts = [];
     if (s.inject && rawLine) {
-      parts.push('[확정 상태 · 직전 상태창 기준] 아래 값에서 이번 턴에 실제로 일어난 변화만 더하고 빼서 새 상태창을 쓸 것. 근거 없이 숫자를 바꾸지 말 것.\n' + rawLine);
+      parts.push((isEn() ? '[Locked state · from the last status line] Write the new status line by adding or subtracting only what actually changed this turn. Never change numbers without a reason.\n' : '[확정 상태 · 직전 상태창 기준] 아래 값에서 이번 턴에 실제로 일어난 변화만 더하고 빼서 새 상태창을 쓸 것. 근거 없이 숫자를 바꾸지 말 것.\n') + rawLine);
     }
     if (s.dice && lastDice) {
-      parts.push(`[이번 턴 판정 주사위] d20=${lastDice.d20}, d100=${lastDice.d100}. 위험한 행동의 성패, 랜덤 이벤트·회사 의뢰 발생, 부활 판정이 필요하면 이 값을 따른다(d20: 1~5 나쁨, 6~14 대가 있는 성공, 15~20 좋음). 주사위 값은 서술에 드러내지 않는다.`);
+      if (isEn()) parts.push(`[Judgment dice this turn] d20=${lastDice.d20}, d100=${lastDice.d100}. Use these for risky action outcomes, random events, Company tasks and revival checks (d20: 1–5 bad, 6–14 success at a cost, 15–20 good). Never show dice values in the narration.`);
+      else parts.push(`[이번 턴 판정 주사위] d20=${lastDice.d20}, d100=${lastDice.d100}. 위험한 행동의 성패, 랜덤 이벤트·회사 의뢰 발생, 부활 판정이 필요하면 이 값을 따른다(d20: 1~5 나쁨, 6~14 대가 있는 성공, 15~20 좋음). 주사위 값은 서술에 드러내지 않는다.`);
     }
     return parts.join('\n\n');
   }
@@ -118,7 +125,7 @@
 
   function dotPos(c) {
     const loc = String(c.loc);
-    if (/터미널|함선|창가|옷장|화물칸|궤도/.test(loc)) return { r: 0.12, a: hash(c.name) % 360 };
+    if (/터미널|함선|창가|옷장|화물칸|궤도|terminal|ship|window|closet|cargo|orbit/i.test(loc)) return { r: 0.12, a: hash(c.name) % 360 };
     const h = hash(loc + c.name);
     return { r: 0.35 + (h % 55) / 100, a: (h >> 8) % 360 };
   }
@@ -143,7 +150,7 @@
         const p = dotPos(c); const x = W / 2 + Math.cos(p.a * Math.PI / 180) * R * p.r; const y = W / 2 + Math.sin(p.a * Math.PI / 180) * R * p.r;
         g.fillStyle = c.color; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); g.fillText(c.name, x + 7, y + 4);
       }
-      if (state.warn && !/없음/.test(state.warn)) {
+      if (state.warn && !/없음|^none|nothing unusual/i.test(state.warn)) {
         const h = hash(state.warn); const a = (h % 360) * Math.PI / 180; const x = W / 2 + Math.cos(a) * R * 0.8, y = W / 2 + Math.sin(a) * R * 0.8;
         g.globalAlpha = 0.5 + 0.5 * Math.sin(Date.now() / 220); g.fillStyle = '#ff4b3a'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
       }
@@ -161,17 +168,17 @@
   function render() {
     const body = $('#tc-body'); if (!body) return;
     $('#tc-dice-text').textContent = lastDice ? `🎲 d20 ${lastDice.d20} · d100 ${lastDice.d100}` : '🎲 —';
-    if (!state) { body.innerHTML = '<p class="tc-dim">아직 상태창이 없어요.</p>'; return; }
+    if (!state) { body.innerHTML = `<p class="tc-dim">${isEn() ? 'No status line yet.' : '아직 상태창이 없어요.'}</p>`; return; }
     const s = state; const pct = Math.max(0, Math.min(100, parseInt(s.pct, 10) || 0));
     body.innerHTML = `
       <div class="tc-row tc-dim">Q${esc(s.q)} · D-${esc(s.d)} · ${esc(s.time)}</div>
       <div class="tc-row">${esc(s.moon)} · ${esc(s.weather)}</div>
-      <div class="tc-row"><span>할당량 <b class="tc-o">${esc(s.sold)}</b>/${esc(s.goal)}</span><span class="tc-dim">₡${esc(s.credits)}</span></div>
+      <div class="tc-row"><span>${isEn() ? 'Quota' : '할당량'} <b class="tc-o">${esc(s.sold)}</b>/${esc(s.goal)}</span><span class="tc-dim">₡${esc(s.credits)}</span></div>
       <div class="tc-bar"><i style="width:${pct}%"></i></div>
-      <div class="tc-row"><span>나 HP ${esc(s.hp)}</span><span class="tc-dim">공포 ${esc(s.fear)} · ⚖${esc(s.weight)}lb</span></div>
+      <div class="tc-row"><span>${isEn() ? 'Me' : '나'} HP ${esc(s.hp)}</span><span class="tc-dim">${isEn() ? 'Fear' : '공포'} ${esc(s.fear)} · ⚖${esc(s.weight)}lb</span></div>
       <div class="tc-inv">${s.inv.map(x => `<span>${esc(x)}</span>`).join('')}<span class="tc-u">⚙ ${esc(s.util)}</span></div>
       ${s.crew.map(c => `<div class="tc-row tc-crew"><span><b style="color:${c.color}">${esc(c.name)}</b> <span class="tc-dim">${esc(c.loc)}</span></span><span>${String(c.hp).includes('☠') ? '☠' : 'HP ' + esc(c.hp)} · <span class="tc-h">♥${esc(c.aff)}</span></span></div>`).join('')}
-      <div class="tc-row tc-dim">◈ 단서 ${esc(s.clue)} · 📋 ${esc(s.mission)}</div>
+      <div class="tc-row tc-dim">◈ ${isEn() ? 'Clues' : '단서'} ${esc(s.clue)} · 📋 ${esc(s.mission)}</div>
       <div class="tc-warn">⚠ ${esc(s.warn)}</div>`;
   }
 
@@ -206,7 +213,7 @@
       let html = el.innerHTML;
       for (const r of scripts) {
         const re = toRegex(r.findRegex); if (!re) continue;
-        if (r.scriptName.includes('무전') && html.includes('tc-radio')) continue;
+        if (/무전|Radio/.test(r.scriptName) && html.includes('tc-radio')) continue;
         html = html.replace(re, r.replaceString.replace(/\{\{user\}\}/g, c.name1 || '나'));
       }
       if (html !== el.innerHTML) { el.innerHTML = html; el.dataset.tcDrawn = html.length + ''; }
@@ -222,6 +229,16 @@
     ['🏃 도망', '뒤도 돌아보지 않고 가장 가까운 출구로 전력 질주한다.'],
     ['🚀 이륙', '레이에게 지금 이륙하자고 말한다.'],
   ];
+  const ACTIONS_EN = [
+    ['🖥️ Terminal', 'I go to the terminal and bring up the route screen.'],
+    ['🖐️ Grab', 'I pick up the most valuable-looking scrap in front of me.'],
+    ['🔍 Scan', 'I turn on the scanner and scan the area.'],
+    ['🫥 Hide', 'I duck behind the nearest cover and hold my breath.'],
+    ['🏃 Run', 'I sprint for the nearest exit without looking back.'],
+    ['🚀 Take off', 'I tell Ray we need to take off right now.'],
+  ];
+  const MOONS_EN = [['41','Experimentation'],['220','Assurance'],['56','Vow'],['21','Offense'],['61','March'],['20','Adamance'],['85','Rend'],['7','Dine'],['8','Titan'],['68','Artifice'],['5','Embrion'],['71','Gordion']];
+  const courseText = (no, nm) => isEn() ? `I set the course for ${no}-${nm}.` : `경로를 ${no}-${nm}(으)로 설정한다.`;
   const MOONS = [['41','익스페리멘테이션'],['220','어슈어런스'],['56','보우'],['21','오펜스'],['61','마치'],['20','아다만스'],['85','렌드'],['7','다인'],['8','타이탄'],['68','아티피스'],['5','엠브리온'],['71','고르디온']];
   let busy = false;
 
@@ -239,19 +256,24 @@
   }
 
   function ensureBar() {
-    if ($('#tc-bar')) return;
+    const lang = isEn() ? 'en' : 'ko';
+    const old = $('#tc-bar');
+    if (old && old.dataset.lang === lang) return;
+    if (old) old.remove();
+    const acts = lang === 'en' ? ACTIONS_EN : ACTIONS;
+    const moons = lang === 'en' ? MOONS_EN : MOONS;
     const bar = document.createElement('div');
-    bar.id = 'tc-bar';
-    bar.innerHTML = ACTIONS.map(([l], i) => `<button type="button" data-i="${i}">${l}</button>`).join('') +
-      `<button type="button" id="tc-moon-btn" aria-expanded="false">🌙 위성</button>` +
-      `<div id="tc-moons" hidden>${MOONS.map(([no, nm]) => `<button type="button" data-no="${no}" data-nm="${nm}">${no} ${nm}</button>`).join('')}</div>`;
+    bar.id = 'tc-bar'; bar.dataset.lang = lang;
+    bar.innerHTML = acts.map(([l], i) => `<button type="button" data-i="${i}">${l}</button>`).join('') +
+      `<button type="button" id="tc-moon-btn" aria-expanded="false">🌙 ${lang === 'en' ? 'Moons' : '위성'}</button>` +
+      `<div id="tc-moons" hidden>${moons.map(([no, nm]) => `<button type="button" data-no="${no}" data-nm="${nm}">${no} ${nm}</button>`).join('')}</div>`;
     const form = document.getElementById('send_form');
     if (form) form.prepend(bar); else document.body.append(bar);
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.id === 'tc-moon-btn') { const m = $('#tc-moons'); m.hidden = !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); return; }
-      if (b.dataset.no) { $('#tc-moons').hidden = true; $('#tc-moon-btn').setAttribute('aria-expanded', 'false'); sendAndReply(`경로를 ${b.dataset.no}-${b.dataset.nm}(으)로 설정한다.`); return; }
-      if (b.dataset.i !== undefined) sendAndReply(ACTIONS[+b.dataset.i][1]);
+      if (b.dataset.no) { $('#tc-moons').hidden = true; $('#tc-moon-btn').setAttribute('aria-expanded', 'false'); sendAndReply(courseText(b.dataset.no, b.dataset.nm)); return; }
+      if (b.dataset.i !== undefined) sendAndReply(acts[+b.dataset.i][1]);
     });
   }
 
@@ -269,7 +291,7 @@
       if (!no || !nm) return;
       e.preventDefault();
       row.style.background = 'rgba(92,255,157,.15)';
-      sendAndReply(`경로를 ${no}-${nm}(으)로 설정한다.`);
+      sendAndReply(courseText(no, nm));
     });
   }
 
