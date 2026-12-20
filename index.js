@@ -381,8 +381,10 @@
           <label class="checkbox_label"><input type="checkbox" data-k="panel"> 📡 레이더 패널 버튼 보이기</label>
           <label class="checkbox_label"><input type="checkbox" data-k="bar"> 입력창 위 행동 버튼 바 보이기</label>
           <label class="checkbox_label"><input type="checkbox" data-k="draw"> 정규식을 허용 안 했을 때 상태창을 대신 그리기</label>
-          <div class="menu_button" id="tc-qr-make" style="margin-top:6px;">퀵리플라이 세트 다시 만들기</div>
-          <small style="opacity:.75">행동·위성 버튼은 퀵리플라이 세트(THE COMPANY 행동 / 위성)로 들어가요. 끄고 켜는 건 퀵리플라이 설정에서.</small>
+          <div class="tc-qr">
+            <div class="menu_button tc-qr-btn" id="tc-qr-make" title="THE COMPANY 행동 / 위성 세트를 새로 만들어요"><i class="fa-solid fa-rotate"></i><span>퀵리플라이 세트 다시 만들기</span></div>
+            <small class="tc-qr-hint">행동·위성 버튼은 퀵리플라이 세트(THE COMPANY 행동 / 위성)로 들어가요. 끄고 켜는 건 퀵리플라이 설정에서.</small>
+          </div>
         </div>
       </div>`;
     host.append(box);
