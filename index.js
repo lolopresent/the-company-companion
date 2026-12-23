@@ -7,6 +7,14 @@
 // 5) 카드 속 정규식이 아직 허용 안 됐으면, 한 줄 상태창(⟦…⟧)을 확장이 대신 카드 모양으로 그려 준다
 
 (() => {
+  // 글꼴은 화면이 뜬 뒤 따로 받는다. CSS @import로 넣으면 다 받을 때까지 실리태번 로딩이 멈춘다.
+  if (!document.getElementById('lolo-font-galmuri')) {
+      const font = document.createElement('link');
+      font.id = 'lolo-font-galmuri';
+      font.rel = 'stylesheet';
+      font.href = 'https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css';
+      document.head.appendChild(font);
+  }
   const MODULE = 'the_company_companion';
   const BOT_NAME = 'THE COMPANY';
   const DEFAULTS = { enabled: true, inject: true, dice: true, panel: true, bar: true, draw: true, qrInit: false };
