@@ -238,15 +238,32 @@
     return parts.join('\n\n');
   }
 
+  // 대필(유저 차례를 AI가 대신 쓰기) 규칙. 카드의 'GM은 유저를 쓰지 않는다'가 대필에서는 거꾸로 작용하므로 뒤집어 준다
+  const GHOST = `For that request only, the GM role is suspended and this replaces every rule that says never to write {{user}} or to end with a status line.
+- Write only {{user}}: their actions, words, senses and thoughts, in the voice of {{user}}'s persona.
+- Never write new dialogue, actions, reactions or decisions for Ray, Silas, Finn, Noah, Theo, monsters or anyone else. {{user}} may react to what already happened.
+- Answer what was last said or done to {{user}} first. Do not skip ahead, move the crew, invent events or settle the outcome of an action; stop where others would respond.
+- One beat, 1 to 3 short paragraphs unless another length is asked for. Separate sentences, no run-on chain of actions. Put dialogue on its own line.
+- No ⟦…⟧ lines, dice, choices or minigames. Keep the language, person and tense the request asks for.`;
+
+  // 'reply' = 봇 답장 만드는 중, 'ghost' = 실리태번 기본 대필, 'idle' = 그 밖(대필 스크립트·요약 등은 신호 없이 요청을 보낸다)
+  let phase = 'idle';
+
   function applyPrompt() {
     const c = ctx();
-    const text = isActive() ? buildPrompt() : '';
+    const on = isActive();
+    const ghost = !on || phase === 'reply' ? '' : phase === 'ghost' ? `[Write {{user}}'s turn]\n${GHOST}`
+      : `[Only if this request asks you to write {{user}}'s next message or turn for them (impersonation, ghostwriting, 대필). Otherwise ignore this note.]\n${GHOST}`;
+    c.setExtensionPrompt(MODULE + '-ghost', ghost, 1, 0, false, 0);
+    // 상태창·주사위·미니게임 지시는 봇 답장에만 넣는다. 대필에 섞이면 AI가 진행자처럼 크루까지 써 버린다
+    if (!on || phase !== 'reply') { for (const k of ['', '-pace', '-kept']) c.setExtensionPrompt(MODULE + k, '', 1, 1, false, 0); return; }
+    const text = buildPrompt();
     // position 1 = 채팅 안, depth 1, scan=false, role 0 = system
     // scan=true: 여기서 고른 난이도·관계에 맞는 로어북 항목이 바로 그 답장부터 켜진다
     c.setExtensionPrompt(MODULE, text, 1, 1, true, 0);
     // 로어북 열쇠말로 읽히면 안 되므로 따로, scan=false
-    c.setExtensionPrompt(MODULE + '-pace', isActive() && settings().games && isEn() ? gamePace() : '', 1, 1, false, 0);
-    c.setExtensionPrompt(MODULE + '-kept', isActive() && kept.length ? `[Records of earlier quotas: what {{user}} chose. These are facts; let their consequences show when it fits]\n${kept.map(k => `- Q${k[0]}: ${k[1]}`).join('\n')}` : '', 1, 1, false, 0);
+    c.setExtensionPrompt(MODULE + '-pace', settings().games && isEn() ? gamePace() : '', 1, 1, false, 0);
+    c.setExtensionPrompt(MODULE + '-kept', kept.length ? `[Records of earlier quotas: what {{user}} chose. These are facts; let their consequences show when it fits]\n${kept.map(k => `- Q${k[0]}: ${k[1]}`).join('\n')}` : '', 1, 1, false, 0);
   }
 
   // ───── 패널 ─────
@@ -629,11 +646,14 @@
       if (ev[name]) c.eventSource.on(ev[name], () => { setTimeout(refresh, 0); setTimeout(drawFallback, 120); setTimeout(decorate, 160); });
     }
     if (ev.GENERATION_STARTED) {
-      c.eventSource.on(ev.GENERATION_STARTED, (_type, _opts, dryRun) => {
-        if (dryRun || !isActive()) return;
-        if (settings().dice) roll();
+      c.eventSource.on(ev.GENERATION_STARTED, (type, _opts, dryRun) => {
+        if (dryRun) return;
+        phase = type === 'impersonate' ? 'ghost' : type === 'quiet' ? 'idle' : 'reply';
+        if (!isActive()) return;
+        if (settings().dice && phase === 'reply') roll();
         readLatest(); applyPrompt(); render();
       });
+      for (const name of ['GENERATION_ENDED', 'GENERATION_STOPPED']) if (ev[name]) c.eventSource.on(ev[name], () => { phase = 'idle'; applyPrompt(); });
     }
     refresh();
   }
