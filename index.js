@@ -4,7 +4,10 @@
 // 3) 화면 오른쪽 아래 📡 버튼으로 레이더 패널(할당량·크루·인벤토리·주사위)을 연다
 // 4) 입력창 위에 행동 버튼 바를 띄운다(퀵리플라이 없이, 누르면 바로 답)
 // 6) 경로 화면의 위성 줄을 누르면 바로 그 위성으로 출발
+// 7) 패널에서 난이도·관계 깊이를 고르면 다음 답장부터 적용한다. 메모는 이 대화에만 저장되고 매 턴 함께 전해진다
 // 5) 카드 속 정규식이 아직 허용 안 됐으면, 한 줄 상태창(⟦…⟧)을 확장이 대신 카드 모양으로 그려 준다
+
+import './games.js';
 
 (() => {
   // 글꼴은 화면이 뜬 뒤 따로 받는다. CSS @import로 넣으면 다 받을 때까지 실리태번 로딩이 멈춘다.
@@ -17,12 +20,13 @@
   }
   const MODULE = 'the_company_companion';
   const BOT_NAME = 'THE COMPANY';
-  const DEFAULTS = { enabled: true, inject: true, dice: true, panel: true, bar: true, draw: true, qrInit: false };
+  const DEFAULTS = { enabled: true, inject: true, dice: true, panel: true, bar: true, draw: true, games: true, qrInit: false };
   const CREW = [
     { n: '레이', e: 'Ray', c: '#5cff9d' },
     { n: '사일러스', e: 'Silas', c: '#b8c4cc' },
     { n: '핀', e: 'Finn', c: '#ffc94a' },
     { n: '노아', e: 'Noah', c: '#a9c7ff' },
+    { n: '테오', e: 'Theo', c: '#ff9fb8', late: true }, // 첫 할당량 뒤에 합류해서 상태창에 없을 수도 있다
   ];
 
   const ctx = () => SillyTavern.getContext();
@@ -32,15 +36,17 @@
     return all[MODULE];
   };
 
-  const F = '([^|⟧]*?)';
-  const S = '\\s*\\|\\s*';
-  const crewPart = CREW.map(c => `(?:${c.n}|${c.e}) (\\S+) ([^|⟧]*?) ♥([^|⟧]*?)`).join(S);
+  // 칸마다 읽는 방법이 하나뿐이어야, 형식이 틀린 줄을 만나도 화면이 얼지 않는다
+  const F = '((?:[^|⟧\\s]|\\s+(?=[^|⟧\\s]))*?)', L = '((?:[^|⟧♥\\s]|\\s+(?=[^|⟧♥\\s]))*?)';
+  const S = '\\s*\\|\\s*(?!\\s)';
+  const crewPart = CREW.map((c, i) => { const p = `(?:${c.n}|${c.e}) (\\S+) ${L}(?:\\s*♥\\s*(?!\\s)${F})?`; return c.late ? `(?:${S}${p})?` : (i ? S : '') + p; }).join('');
   const STATUS_RE = new RegExp(
     `⟦STATUS Q(\\d+) D-(\\d+) ${F}${S}${F}${S}${F}${S}📍${F}${S}◈${F}${S}📋${F}${S}` +
-    `(?:할당량|Quota) ([^|⟧/]*?)/([^|⟧]*?) \\(([^)]*)%\\)${S}(?:함선|Ship) ₡${F}${S}(?:크레딧|Credits) ${F}${S}HP ${F}${S}${F}${S}(?:공포|Fear) ${F}${S}⚖${F}lb${S}` +
+    `(?:할당량|Quota) ([^|⟧/]*?)/([^|⟧]*?)(?: \\(([^)]*)%\\))?${S}(?:함선|Ship) ₡?${F}${S}(?:크레딧|Credits) ${F}${S}HP ${F}${S}${F}${S}(?:공포|Fear) ${F}${S}⚖${F}lb${S}` +
     `🎒${F}${S}⚙${F}${S}${crewPart}${S}⚠${F}${S}☠${F}⟧`);
 
   let state = null;      // 마지막으로 읽은 상태
+  let prev = null;       // 그 전 상태
   let rawLine = '';      // 마지막 상태창 원문
   let lastDice = null;   // { d20, d100 }
 
@@ -55,20 +61,61 @@
     return settings().enabled && typeof c.name2 === 'string' && c.name2.trim().toUpperCase() === BOT_NAME;
   }
 
+  const MODES = [['인턴', '덜 죽고 고철이 넉넉해요'], ['정규', '기본. 방심하면 죽어요'], ['야근', '자주 죽고 경고도 틀려요']];
+  const BONDS = [['하드 워크', '고철과 괴물이 먼저'], ['릴레이션십', '크루와의 일상, 마음이 가면 연애도']];
+  const GAMING = [['미니게임 발생', '중요한 순간에 카드가 떠요'], ['주사위로 정하기', '카드 없이 바로 이어져요']];
+  const zoneOf = (loc) => { const m = String(loc || '').match(/^@(\d)/); return m ? +m[1] : null; };
+  const clean = (loc) => String(loc || '').replace(/^@\d\s*/, '');
+
   function parse(line) {
     const m = line.match(STATUS_RE);
     if (!m) return null;
-    const crew = CREW.map((c, i) => ({ name: isEn() ? c.e : c.n, color: c.c, hp: m[20 + i * 3], loc: (m[21 + i * 3] || '').replace(/^@\d\s*/, ''), aff: m[22 + i * 3] }));
+    const crew = CREW.map((c, i) => {
+      const loc = m[21 + i * 3], hp = m[20 + i * 3], zone = zoneOf(loc); if (hp === undefined) return null;
+      return { name: c.n, color: c.c, hp, loc: clean(loc), zone, aff: m[22 + i * 3], lost: zone === 0 || /^\?+$/.test(hp), dead: hp.includes('☠') };
+    }).filter(Boolean);
+    const [clock, ...tags] = m[3].split('·').map(t => t.trim());
     return {
-      q: m[1], d: m[2], time: m[3], moon: m[4], weather: m[5], loc: (m[6] || '').replace(/^@\d\s*/, ''), clue: m[7], mission: m[8],
-      sold: m[9], goal: m[10], pct: m[11], scrap: m[12], credits: m[13],
+      q: m[1], d: m[2], time: clock, mode: MODES.find(x => tags.includes(x[0]))?.[0] || (tags.includes('체험') ? '인턴' : '정규'), bond: tags.some(t => /릴레이션|깊게/.test(t)) ? '릴레이션십' : '하드 워크',
+      moon: m[4], weather: m[5], loc: clean(m[6]), zone: zoneOf(m[6]), clue: m[7], mission: m[8],
+      sold: m[9], goal: m[10], pct: m[11] ?? String(Math.floor(100 * parseFloat(String(m[9]).replace(/[^\d.]/g, '')) / (parseFloat(String(m[10]).replace(/[^\d.]/g, '')) || 1)) || 0), scrap: m[12], credits: m[13],
       hp: m[14], stamina: m[15], fear: m[16], weight: m[17],
-      inv: m[18].split(',').map(s => s.trim()), util: m[19], crew, warn: m[32], death: m[33],
+      inv: m[18].split(/,(?!\d)/).map(s => s.trim()), util: m[19], crew, warn: m[20 + CREW.length * 3], death: m[21 + CREW.length * 3],
     };
   }
 
+  // 직전 상태와 비교해 이번 턴에 바뀐 것만 뽑는다
+  function changes(a, b) {
+    if (!a || !b || a.q !== b.q) return [];
+    const num = (v) => { const n = parseFloat(String(v).replace(/,/g, '')); return Number.isFinite(n) ? n : null; };
+    const out = [];
+    const add = (label, x, y, unit) => { const p = num(x), q = num(y); if (p !== null && q !== null && p !== q) out.push([`${label} ${q > p ? '+' : '−'}${unit || ''}${Math.abs(q - p)}`, q > p]); };
+    add('체력', a.hp, b.hp); add('함선 고철', a.scrap, b.scrap, '₡'); add('할당량', a.sold, b.sold, '₡'); add('크레딧', a.credits, b.credits, '₡');
+    b.crew.forEach((c, i) => { if (!a.crew[i]) return; add(`${c.name} ♥`, a.crew[i].aff, c.aff); if (c.dead && !a.crew[i].dead) out.push([`${c.name} 사망`, false]); });
+    return out;
+  }
+
+  // 대화마다 따로 저장: { mode, bond } 바꾸기 예약, memo
+  function chatStore() {
+    const md = ctx().chatMetadata; if (!md) return {};
+    if (!md[MODULE]) md[MODULE] = {};
+    return md[MODULE];
+  }
+  function saveStore() { const c = ctx(); (c.saveMetadataDebounced || c.saveMetadata)?.call(c); }
+
+  // 죽었다 깨어나며 잃은 기억 장부. 대화 전체의 ⟦LOST 이름 | 기억⟧에서 매번 다시 뽑으므로 스와이프·삭제·분기에도 맞는다
+  let lost = [];
+  function readLost() {
+    const seen = new Set(); lost = [];
+    for (const msg of ctx().chat || []) {
+      if (!msg || msg.is_user || typeof msg.mes !== 'string') continue;
+      for (const m of msg.mes.matchAll(/⟦LOST ([^|⟧]*?)\s*\|\s*([^⟧]*?)⟧/g)) { const key = `${m[1].trim()}|${m[2].trim()}`; if (!seen.has(key)) { seen.add(key); lost.push({ key, who: m[1].trim(), what: m[2].trim() }); } }
+    }
+  }
+
   function readLatest() {
-    state = null; rawLine = '';
+    readLost();
+    state = null; prev = null; rawLine = '';
     const chat = ctx().chat || [];
     for (let i = chat.length - 1; i >= 0; i--) {
       const msg = chat[i];
@@ -77,14 +124,67 @@
       if (!hit) continue;
       const line = hit[hit.length - 1];
       const parsed = parse(line);
-      if (parsed) { state = parsed; rawLine = line; break; }
+      if (!parsed) continue;
+      if (!state) { state = parsed; rawLine = line; } else { prev = parsed; break; }
     }
+  }
+
+  // 답장 속 미니게임 카드에 그 장면의 도트 그림을 붙인다
+  function decorate() {
+    // 수거 기록: 개수와 합계를 적고, 많으면 접어 둔다
+    document.querySelectorAll('#chat .tc-haul:not([data-pic]), #chat .custom-tc-haul:not([data-pic])').forEach(box => {
+      box.dataset.pic = '1'; const q = (c) => box.querySelector(`.${c}, .custom-${c}`), rows = [...box.querySelectorAll('.tc-hr, .custom-tc-hr')].map(r => ({ name: r.firstElementChild?.textContent.trim() || '', v: parseInt(String(r.lastElementChild?.textContent).replace(/[^\d]/g, ''), 10) || 0 }));
+      const got = rows.filter(r => !r.name.startsWith('－')), many = rows.length > 6, t = q('tc-ht'), v = q('tc-hv'); if (!t || !v || !rows.length) return;
+      t.textContent = !got.length ? '내려놓음' : !many ? '주운 고철' : `주운 고철 ${got.length}개`;
+      const sum = got.reduce((n, r) => n + r.v, 0); const show = () => { v.textContent = `${sum ? `₡${sum} ` : ''}${box.open ? '▴' : '▾'}`; }; if (many) box.open = false; show(); box.addEventListener('toggle', show);
+    });
+    document.querySelectorAll('#chat .tc-game:not([data-pic]), #chat .custom-tc-game:not([data-pic])').forEach(card => {
+      card.dataset.pic = '1'; const pic = TheCompanyGames.thumb((card.dataset.game || card.firstElementChild?.textContent || '').trim()); if (pic) card.prepend(pic);
+      const go = card.querySelector('.tc-game-go, .custom-tc-game-go'); if (!go) return;
+      go.textContent = '미니게임 하기'; go.nextElementSibling?.remove();
+      const two = document.createElement('div'); two.className = 'tc-game-two'; go.replaceWith(two);
+      const dice = document.createElement('button'), play = document.createElement('button');
+      play.type = dice.type = 'button'; play.className = 'tc-game-play'; play.textContent = '미니게임 하기'; dice.className = 'tc-game-dice'; dice.textContent = '주사위로 정하기'; two.append(play, dice);
+    });
+  }
+
+  // 미니게임 대신 주사위 한 번으로 정한다. 기준은 봇의 판정 주사위와 같다
+  function diceResult(name) {
+    const a = new Uint32Array(2); crypto.getRandomValues(a);
+    const d = (a[0] % 20) + 1, i = d >= 15 ? 0 : d >= 6 ? 1 : 2, n = a[1] % 3;
+    const extra = { 벨: [`매입가를 ${15 + n * 5}% 올렸다`, `매입가를 ${5 + (n % 2) * 5}% 올렸다`, '카운터 너머의 무언가를 깨웠다'], 적재: [`고철 ${5 + n}개를 실었다`, `고철 ${2 + n}개만 실었다`, '빈손으로 이륙했다'] }[TheCompanyGames.key(name)]?.[i];
+    return `${TheCompanyGames.act(name)} (미니게임 ${TheCompanyGames.label(name)}: ${['성공', '아슬아슬', '실패'][i]}, 주사위 ${d}${extra ? ', ' + extra : ''})`;
   }
 
   function roll() {
     const a = new Uint32Array(2);
     crypto.getRandomValues(a);
     lastDice = { d20: (a[0] % 20) + 1, d100: (a[1] % 100) + 1 };
+  }
+
+  // 새 구역에 들어갈 때 쓸 조우 판정을 미리 확정한다(위험도 + 난이도)
+  const RISK = { 220: 15, 56: 20, 41: 25, 21: 25, 61: 25, 20: 25, 85: 35, 7: 45, 5: 45, 8: 55, 68: 55 };
+  function encounterLine() {
+    const no = parseInt(state?.moon, 10); const base = RISK[no];
+    if (!base || !lastDice || /궤도|orbit/i.test(state.moon)) return '';
+    const st = chatStore(); const mode = st.mode || state.mode;
+    const p = base + ({ 인턴: -10, 야근: 15 }[mode] || 0);
+    return ` Encounter check: ${lastDice.d100 <= p ? 'YES, if anyone enters a new area this turn something is there (signs first)' : 'NO new monster this turn'}. An encounter already under way continues either way.`;
+  }
+
+  // 미니게임 간격: 방금 떴으면 쉬게 하고, 위험한 곳에서 한동안 안 떴으면 다시 일러 준다
+  function gamePace() {
+    let since = 0, seen = false, danger = false, first = true;
+    const chat = ctx().chat || [];
+    for (let i = chat.length - 1; i >= 0 && since < 12; i--) {
+      const m = chat[i]; if (!m || m.is_user || m.is_system || typeof m.mes !== 'string') continue;
+      if (first) { first = false; danger = /⟦ENCOUNTER /.test(m.mes) || (!!state?.zone && String(state.zone) !== '1' && !/궤도|orbit/i.test(state?.moon || '')); }
+      if (/⟦GAME /.test(m.mes)) { seen = true; break; }
+      since++;
+    }
+    if (seen && since < 3) return '[Minigame pace] There was one very recently: write no ⟦GAME …⟧ line in this reply.';
+    if (danger && since >= 4) return '[Minigame pace] There has been none for a while. If this reply reaches a moment of hiding, sprinting, a locked door, a fight, a lost radio signal, loading, a stopped heart, guiding someone by radar or haggling, stop there and write the matching ⟦GAME kind | short Korean line⟧ before the status line. If nothing fits, do not force it.';
+    return '';
   }
 
   function buildPrompt() {
@@ -94,9 +194,18 @@
       parts.push((isEn() ? '[Locked state · from the last status line] Write the new status line by adding or subtracting only what actually changed this turn. Never change numbers without a reason.\n' : '[확정 상태 · 직전 상태창 기준] 아래 값에서 이번 턴에 실제로 일어난 변화만 더하고 빼서 새 상태창을 쓸 것. 근거 없이 숫자를 바꾸지 말 것.\n') + rawLine);
     }
     if (s.dice && lastDice) {
-      if (isEn()) parts.push(`[Judgment dice this turn] d20=${lastDice.d20}, d100=${lastDice.d100}. Use these for risky action outcomes, random events, Company tasks and revival checks (d20: 1–5 bad, 6–14 success at a cost, 15–20 good). Never show dice values in the narration.`);
+      if (isEn()) parts.push(`[Judgment dice this turn] d20=${lastDice.d20}, d100=${lastDice.d100}. Use these for risky action outcomes, random events, Company tasks and revival checks (d20: 1–5 bad, 6–14 success at a cost, 15–20 good). Never show dice values in the narration.${encounterLine()}`);
       else parts.push(`[이번 턴 판정 주사위] d20=${lastDice.d20}, d100=${lastDice.d100}. 위험한 행동의 성패, 랜덤 이벤트·회사 의뢰 발생, 부활 판정이 필요하면 이 값을 따른다(d20: 1~5 나쁨, 6~14 대가 있는 성공, 15~20 좋음). 주사위 값은 서술에 드러내지 않는다.`);
     }
+    const st = chatStore();
+    if (st.mode || st.bond) {
+      const m = st.mode || state?.mode || '정규', b = st.bond || state?.bond || '하드 워크';
+      parts.push(`[Contract settings changed by the player] difficulty = ${m}, closeness = ${b}. From this reply on, write the time field of the status line as "HH:MM · ${m}${b === '하드 워크' ? '' : ` · ${b}`}" and play by that contract. Mention it in at most one dry in-world line.`);
+    }
+    const gone = lost.filter(x => !(st.gone || []).includes(x.key));
+    if (gone.length) parts.push(`[Memories lost on waking · permanent. The person named does NOT have this memory, however long ago it was lost. The feeling that came from it remains, unexplained. Everyone else still remembers. Never let them recall it on their own.]\n${gone.map(x => `- ${x.who}: ${x.what}${(st.told || []).includes(x.key) ? ' (has since been told about it; knows it only as a story)' : ''}`).join('\n')}`);
+    if (!s.games && isEn()) parts.push('[Minigames are off] Never write a ⟦GAME …⟧ line. Settle those moments with the judgment dice and keep the scene moving.');
+    if (st.memo?.trim()) parts.push(`[Things that happened and must stay true, noted by the player]\n${st.memo.trim()}`);
     return parts.join('\n\n');
   }
 
@@ -104,7 +213,10 @@
     const c = ctx();
     const text = isActive() ? buildPrompt() : '';
     // position 1 = 채팅 안, depth 1, scan=false, role 0 = system
-    c.setExtensionPrompt(MODULE, text, 1, 1, false, 0);
+    // scan=true: 여기서 고른 난이도·관계에 맞는 로어북 항목이 바로 그 답장부터 켜진다
+    c.setExtensionPrompt(MODULE, text, 1, 1, true, 0);
+    // 로어북 열쇠말로 읽히면 안 되므로 따로, scan=false
+    c.setExtensionPrompt(MODULE + '-pace', isActive() && settings().games && isEn() ? gamePace() : '', 1, 1, false, 0);
   }
 
   // ───── 패널 ─────
@@ -115,79 +227,135 @@
   function ensurePanel() {
     if ($('#tc-fab')) return;
     const fab = document.createElement('button');
-    fab.id = 'tc-fab'; fab.type = 'button'; fab.title = 'THE COMPANY 레이더'; fab.textContent = '📡';
+    fab.id = 'tc-fab'; fab.type = 'button'; fab.title = 'THE COMPANY 함선 패널'; fab.setAttribute('aria-label', fab.title); fab.textContent = '📡';
     const panel = document.createElement('div');
     panel.id = 'tc-panel'; panel.hidden = true;
+    const seg = (key, list) => `<div class="tc-seg" data-key="${key}">${list.map(([v, d]) => `<button type="button" data-v="${v}"><b>${v}</b><small>${d}</small></button>`).join('')}</div>`;
     panel.innerHTML = `
-      <div class="tc-head"><b>◉ THE COMPANY</b><button type="button" id="tc-close" aria-label="닫기">✕</button></div>
-      <canvas id="tc-radar" width="240" height="240"></canvas>
+      <div class="tc-head"><b>THE COMPANY</b><span id="tc-when"></span><button type="button" id="tc-close" aria-label="닫기">✕</button></div>
       <div id="tc-body"></div>
+      <details id="tc-radar-box"><summary>레이더</summary><canvas id="tc-radar" width="480" height="480"></canvas></details>
+      <details id="tc-set"><summary>난이도 · 관계 <span id="tc-set-now"></span></summary>
+        <div class="tc-lab">난이도</div>${seg('mode', MODES)}
+        <div class="tc-lab">크루와의 관계</div>${seg('bond', BONDS)}
+        <p id="tc-set-note" class="tc-dim"></p>
+        <div class="tc-lab">위험한 순간</div><div class="tc-seg" id="tc-gaming">${GAMING.map(([v, d], i) => `<button type="button" data-on="${i ? 0 : 1}"><b>${v}</b><small>${d}</small></button>`).join('')}</div>
+      </details>
+      <details id="tc-lost-box"><summary>잃어버린 기억 <span id="tc-lost-n"></span></summary><div id="tc-lost"></div></details>
+      <details id="tc-memo-box"><summary>잊으면 안 되는 일</summary>
+        <textarea id="tc-memo" rows="4" placeholder="예: 핀이 나 대신 다쳤다. 레이가 커피 약속을 했다."></textarea>
+        <p class="tc-dim">이 대화에만 저장되고, 매 턴 봇에게 같이 전해져요.</p>
+      </details>
+      <details id="tc-about"><summary>이 확장이 하는 일</summary>
+        <b>봇에게 매 턴 전해요</b><ul><li>방금 상태창의 숫자 (돈, 체력, 가방이 안 꼬이게)</li><li>진짜 주사위 값과 괴물이 나올지 여부</li><li>고른 난이도와 관계, 잃어버린 기억, 적어 둔 메모</li></ul>
+        <b>화면에서 해요</b><ul><li>미니게임을 하고 결과를 이야기에 보내기</li><li>주운 고철 묶어 보여 주기, 행동 버튼, 이 패널</li></ul>
+        <p class="tc-dim">이야기, 말투, 규칙, 상태창 모양은 봇카드가 맡아요. 확장이 없어도 봇은 돌아가요.</p></details>
       <div class="tc-dice"><span id="tc-dice-text">🎲 —</span><button type="button" id="tc-reroll">다시 굴리기</button></div>`;
     document.body.append(fab, panel);
-    fab.addEventListener('click', () => { panel.hidden = !panel.hidden; if (!panel.hidden) { render(); loop(); } else cancelAnimationFrame(raf); });
-    panel.querySelector('#tc-close').addEventListener('click', () => { panel.hidden = true; cancelAnimationFrame(raf); });
+    const close = () => { panel.hidden = true; cancelAnimationFrame(raf); };
+    fab.addEventListener('click', () => { if (!panel.hidden) return close(); panel.hidden = false; render(); loop(); });
+    panel.querySelector('#tc-close').addEventListener('click', close);
+    panel.querySelector('#tc-radar-box').addEventListener('toggle', loop);
     panel.querySelector('#tc-reroll').addEventListener('click', () => { roll(); applyPrompt(); render(); });
+    panel.querySelector('#tc-gaming').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; settings().games = b.dataset.on === '1'; ctx().saveSettingsDebounced(); applyPrompt(); render(); });
+    panel.querySelectorAll('.tc-seg[data-key]').forEach(box => box.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const st = chatStore(), key = box.dataset.key, now = state?.[key] || (key === 'mode' ? '정규' : '하드 워크');
+      if (b.dataset.v === now) delete st[key]; else st[key] = b.dataset.v;
+      saveStore(); applyPrompt(); render();
+    }));
+    panel.querySelector('#tc-lost').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return; const x = lost[+b.dataset.i], st = chatStore(), k = b.dataset.k;
+      const list = st[k] || []; st[k] = list.includes(x.key) ? list.filter(v => v !== x.key) : [...list, x.key];
+      saveStore(); applyPrompt(); render();
+    });
+    panel.querySelector('#tc-memo').addEventListener('input', (e) => { chatStore().memo = e.target.value; saveStore(); applyPrompt(); });
   }
 
   function hash(str) { let h = 2166136261; for (const ch of String(str)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 
   function dotPos(c) {
-    const loc = String(c.loc);
-    if (/터미널|함선|창가|옷장|화물칸|궤도|terminal|ship|window|closet|cargo|orbit/i.test(loc)) return { r: 0.12, a: hash(c.name) % 360 };
-    const h = hash(loc + c.name);
-    return { r: 0.35 + (h % 55) / 100, a: (h >> 8) % 360 };
+    const h = hash(c.name); const z = c.zone || 2;
+    return { r: [0, 0.14, 0.36, 0.55, 0.74, 0.92][z] || 0.36, a: (h % 360 + z * 47) % 360 };
   }
 
   function draw() {
     const cv = $('#tc-radar'); if (!cv) return;
-    const g = cv.getContext('2d'); const W = cv.width, R = W / 2 - 6;
+    const g = cv.getContext('2d'); const W = 240, R = W / 2 - 6;
+    g.setTransform(cv.width / W, 0, 0, cv.width / W, 0, 0);
     g.clearRect(0, 0, W, W);
     g.fillStyle = '#06140b'; g.beginPath(); g.arc(W / 2, W / 2, R, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#1f6b40'; g.lineWidth = 1;
-    for (const f of [1, 0.66, 0.33]) { g.beginPath(); g.arc(W / 2, W / 2, R * f, 0, Math.PI * 2); g.stroke(); }
-    g.beginPath(); g.moveTo(6, W / 2); g.lineTo(W - 6, W / 2); g.moveTo(W / 2, 6); g.lineTo(W / 2, W - 6); g.stroke();
+    for (const f of [1, 0.83, 0.64, 0.45, 0.24]) { g.beginPath(); g.arc(W / 2, W / 2, R * f, 0, Math.PI * 2); g.stroke(); }
     const grd = g.createConicGradient ? g.createConicGradient(sweep, W / 2, W / 2) : null;
     if (grd) {
-      grd.addColorStop(0, 'rgba(92,255,157,.35)'); grd.addColorStop(0.12, 'rgba(92,255,157,0)'); grd.addColorStop(1, 'rgba(92,255,157,0)');
+      grd.addColorStop(0, 'rgba(92,255,157,0)'); grd.addColorStop(0.88, 'rgba(92,255,157,0)'); grd.addColorStop(1, 'rgba(92,255,157,.35)');
       g.fillStyle = grd; g.beginPath(); g.arc(W / 2, W / 2, R, 0, Math.PI * 2); g.fill();
     }
-    g.font = 'bold 11px sans-serif';
-    if (state) {
-      for (const c of state.crew) {
-        if (String(c.hp).includes('☠')) continue;
-        const p = dotPos(c); const x = W / 2 + Math.cos(p.a * Math.PI / 180) * R * p.r; const y = W / 2 + Math.sin(p.a * Math.PI / 180) * R * p.r;
-        g.fillStyle = c.color; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); g.fillText(c.name, x + 7, y + 4);
-      }
-      if (state.warn && !/없음|^none|nothing unusual/i.test(state.warn)) {
-        const h = hash(state.warn); const a = (h % 360) * Math.PI / 180; const x = W / 2 + Math.cos(a) * R * 0.8, y = W / 2 + Math.sin(a) * R * 0.8;
-        g.globalAlpha = 0.5 + 0.5 * Math.sin(Date.now() / 220); g.fillStyle = '#ff4b3a'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
-      }
-    }
-    g.fillStyle = '#5cff9d'; g.beginPath(); g.arc(W / 2, W / 2, 4, 0, Math.PI * 2); g.fill();
+    g.font = '11px Galmuri11, sans-serif'; g.fillStyle = '#3fae6c'; g.textAlign = 'center'; g.fillText('함선', W / 2, W / 2 + 3); g.fillText('깊은 곳', W / 2, 18);
+    if (!state) return;
+    const mark = (p, color, name) => {
+      const x = W / 2 + Math.cos(p.a * Math.PI / 180) * R * p.r, y = W / 2 + Math.sin(p.a * Math.PI / 180) * R * p.r;
+      g.fillStyle = color; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill();
+      const right = x < W / 2; g.textAlign = right ? 'left' : 'right'; g.fillText(name, x + (right ? 8 : -8), y + 4);
+    };
+    for (const c of state.crew) if (!c.dead && !c.lost) mark(dotPos(c), c.color, c.name);
+    if (state.zone) mark(dotPos({ name: 'me', zone: state.zone }), '#ffffff', '나');
   }
 
   function loop() {
     cancelAnimationFrame(raf);
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const tick = () => { sweep += 0.03; draw(); if (!$('#tc-panel')?.hidden && !reduce) raf = requestAnimationFrame(tick); };
+    const tick = () => {
+      const on = !$('#tc-panel')?.hidden && $('#tc-radar-box')?.open; if (!on) return;
+      sweep += 0.03; draw(); if (!reduce) raf = requestAnimationFrame(tick);
+    };
     tick();
   }
 
+  const stage = (n) => n >= 90 ? '각별함' : n >= 70 ? '애착' : n >= 50 ? '신뢰' : n >= 30 ? '익숙함' : '서먹함';
+
   function render() {
     const body = $('#tc-body'); if (!body) return;
+    const st = chatStore();
+    // 고른 설정이 상태창에 반영됐으면 예약을 지운다
+    if (state && ((st.mode && st.mode === state.mode) || (st.bond && st.bond === state.bond))) {
+      if (st.mode === state.mode) delete st.mode;
+      if (st.bond === state.bond) delete st.bond;
+      saveStore();
+    }
+    const mode = st.mode || state?.mode || '정규', bond = st.bond || state?.bond || '하드 워크';
+    document.querySelectorAll('#tc-gaming button').forEach(b => { const on = (b.dataset.on === '1') === settings().games; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    document.querySelectorAll('#tc-panel .tc-seg[data-key] button').forEach(b => {
+      const on = b.dataset.v === (b.parentElement.dataset.key === 'mode' ? mode : bond);
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    });
+    $('#tc-set-now').textContent = `${mode} · ${bond}`;
+    $('#tc-set-note').textContent = st.mode || st.bond ? '다음 답장부터 적용돼요.' : '누르면 다음 답장부터 바뀌어요.';
+    const alive = lost.map((x, i) => ({ ...x, i })).filter(x => !(st.gone || []).includes(x.key));
+    $('#tc-lost-n').textContent = alive.length ? `${alive.length}개` : '없음';
+    $('#tc-lost').innerHTML = alive.length ? alive.map(x => { const told = (st.told || []).includes(x.key); return `<div class="tc-mem"><b>${esc(x.who)}</b><p>${esc(x.what)}</p><div><button type="button" data-k="told" data-i="${x.i}" class="${told ? 'on' : ''}" aria-pressed="${told}">얘기해 줬음</button><button type="button" data-k="gone" data-i="${x.i}">지우기</button></div></div>`; }).join('') + '<p class="tc-dim">여기 있는 동안은 대화가 길어져도 봇이 안 잊어요.</p>' : '<p class="tc-dim">누군가 죽었다 깨어나면 여기에 적혀요.</p>';
+    const memo = $('#tc-memo'); if (document.activeElement !== memo) memo.value = st.memo || '';
     $('#tc-dice-text').textContent = lastDice ? `🎲 d20 ${lastDice.d20} · d100 ${lastDice.d100}` : '🎲 —';
-    if (!state) { body.innerHTML = `<p class="tc-dim">${isEn() ? 'No status line yet.' : '아직 상태창이 없어요.'}</p>`; return; }
+    if (!state) { $('#tc-when').textContent = ''; body.innerHTML = '<p class="tc-dim">아직 상태창이 없어요. 첫 답장이 오면 채워져요.</p>'; return; }
     const s = state; const pct = Math.max(0, Math.min(100, parseInt(s.pct, 10) || 0));
+    const hpNum = parseInt(s.hp, 10); const hpPct = Number.isFinite(hpNum) ? Math.max(0, Math.min(100, hpNum)) : 0;
+    const quiet = !s.warn || /^없음|^none/i.test(s.warn);
+    const ch = changes(prev, s);
+    $('#tc-when').textContent = `Q${s.q} · D-${s.d} · ${s.time}`;
     body.innerHTML = `
-      <div class="tc-row tc-dim">Q${esc(s.q)} · D-${esc(s.d)} · ${esc(s.time)}</div>
-      <div class="tc-row">${esc(s.moon)} · ${esc(s.weather)}</div>
-      <div class="tc-row"><span>${isEn() ? 'Quota' : '할당량'} <b class="tc-o">${esc(s.sold)}</b>/${esc(s.goal)}</span><span class="tc-dim">₡${esc(s.credits)}</span></div>
-      <div class="tc-bar"><i style="width:${pct}%"></i></div>
-      <div class="tc-row"><span>${isEn() ? 'Me' : '나'} HP ${esc(s.hp)}</span><span class="tc-dim">${isEn() ? 'Fear' : '공포'} ${esc(s.fear)} · ⚖${esc(s.weight)}lb</span></div>
-      <div class="tc-inv">${s.inv.map(x => `<span>${esc(x)}</span>`).join('')}<span class="tc-u">⚙ ${esc(s.util)}</span></div>
-      ${s.crew.map(c => `<div class="tc-row tc-crew"><span><b style="color:${c.color}">${esc(c.name)}</b> <span class="tc-dim">${esc(c.loc)}</span></span><span>${String(c.hp).includes('☠') ? '☠' : 'HP ' + esc(c.hp)} · <span class="tc-h">♥${esc(c.aff)}</span></span></div>`).join('')}
-      <div class="tc-row tc-dim">◈ ${isEn() ? 'Clues' : '단서'} ${esc(s.clue)} · 📋 ${esc(s.mission)}</div>
-      <div class="tc-warn">⚠ ${esc(s.warn)}</div>`;
+      <div class="tc-row tc-place"><span>${esc(s.moon)}</span><span class="tc-dim">${esc(s.weather)}</span></div>
+      ${ch.length ? `<div class="tc-diff">${ch.map(([t, up]) => `<span class="${up ? 'up' : 'dn'}">${esc(t)}</span>`).join('')}</div>` : ''}
+      <div class="tc-meter"><div class="tc-row"><span>할당량</span><span><b class="tc-o">₡${esc(s.sold)}</b> / ₡${esc(s.goal)}</span></div><div class="tc-bar"><i style="width:${pct}%"></i></div>
+        <div class="tc-row tc-dim"><span>함선 고철 ₡${esc(s.scrap)}</span><span>가진 돈 ₡${esc(s.credits)}</span></div></div>
+      <div class="tc-meter"><div class="tc-row"><span>나 <span class="tc-dim">${esc(s.loc)}</span></span><b>${String(s.hp).includes('☠') ? '사망' : '체력 ' + esc(s.hp)}</b></div><div class="tc-bar tc-g"><i style="width:${hpPct}%"></i></div>
+        <div class="tc-row tc-dim"><span>${esc(s.stamina)} · 공포 ${esc(s.fear)}</span><span>${esc(s.weight)}lb</span></div>
+        <div class="tc-inv">${s.inv.filter(x => !/^[—-]?$/.test(x)).map(x => `<span>${esc(x)}</span>`).join('')}${(n => n ? `<span class="no">빈칸 ${n}</span>` : '')(s.inv.filter(x => /^[—-]?$/.test(x)).length)}${/^(없음|none|—|-)?$/i.test(String(s.util || '').trim()) ? '' : `<span class="tc-u">${esc(s.util)}</span>`}</div></div>
+      ${s.crew.map(c => { const n = parseInt(c.aff, 10); const has = Number.isFinite(n) && !c.dead; return `<div class="tc-crew${c.lost ? ' lost' : ''}${c.dead ? ' dead' : ''}">
+        <div class="tc-row"><span><b style="color:${c.color}">${esc(c.name)}</b> <span class="tc-dim">${esc(c.loc)}</span></span><span>${c.dead ? '사망' : c.lost ? '신호 없음' : '체력 ' + esc(c.hp)}${has ? ` <span class="tc-h">${stage(n)} ${n}</span>` : ''}</span></div>
+        ${has ? `<div class="tc-bar tc-p"><i style="width:${Math.max(0, Math.min(100, n))}%"></i></div>` : ''}</div>`; }).join('')}
+      <div class="tc-row tc-dim"><span>단서 ${esc(s.clue)}</span><span>의뢰 ${esc(s.mission)}</span></div>
+      ${quiet ? '' : `<div class="tc-warn">${esc(s.warn)}</div>`}`;
   }
 
   function showPanel(on) {
@@ -247,7 +415,7 @@
       if (!msg || msg.is_user || typeof msg.mes !== 'string' || !msg.extra?.display_text) return;
       const tags = msg.mes.match(/⟦[^⟧]*⟧/g); if (!tags) return;
       const el = m.querySelector('.mes_text'); if (!el || el.querySelector('.tc-restored, .tc-crt, .custom-tc-crt')) return;
-      const body = el.innerHTML.replace(/[⟦\[]{1,2}\s*(?:STATUS|ROUTE|LANDING|GET|DROP|REPORT|RADAR|ENCOUNTER|ENDING|FINAL|상태|경로|착륙)[^⟧\]]*[⟧\]]{1,2}/gi, '').replace(/⟦[^⟧]*⟧/g, '');
+      const body = el.innerHTML.replace(/[⟦\[]{1,2}\s*(?:STATUS|ROUTE|LANDING|GET|DROP|REPORT|RADAR|ENCOUNTER|ENDING|FINAL|CONTRACT|GAME|LOST|상태|경로|착륙)[^⟧\]]*[⟧\]]{1,2}/gi, '').replace(/⟦[^⟧]*⟧/g, '');
       const top = tags.filter(t => t.startsWith('⟦LANDING')).map(render).join('');
       const bottom = tags.filter(t => !t.startsWith('⟦LANDING')).map(render).join('');
       el.innerHTML = (top ? `<div class="tc-restored">${top}</div>` : '') + body + (bottom ? `<div class="tc-restored">${bottom}</div>` : '');
@@ -258,7 +426,7 @@
     const chat = document.getElementById('chat');
     if (!chat || chat.dataset.tcWatch) return;
     chat.dataset.tcWatch = '1';
-    new MutationObserver(() => { clearTimeout(restoreTimer); restoreTimer = setTimeout(restoreTranslated, 150); })
+    new MutationObserver(() => { clearTimeout(restoreTimer); restoreTimer = setTimeout(() => { restoreTranslated(); decorate(); }, 150); })
       .observe(chat, { childList: true, subtree: true, characterData: true });
   }
 
@@ -270,6 +438,7 @@
     ['🫥 숨기', '가장 가까운 엄폐물 뒤에 숨어 숨을 죽인다.'],
     ['🏃 도망', '뒤도 돌아보지 않고 가장 가까운 출구로 전력 질주한다.'],
     ['🚀 이륙', '레이에게 지금 이륙하자고 말한다.'],
+    ['☕ 곁에 앉기', '지금 가까이 있는 크루 옆에 가서 말없이 앉는다.'],
   ];
   const ACTIONS_EN = [
     ['🖥️ Terminal', 'I go to the terminal and bring up the route screen.'],
@@ -278,6 +447,7 @@
     ['🫥 Hide', 'I duck behind the nearest cover and hold my breath.'],
     ['🏃 Run', 'I sprint for the nearest exit without looking back.'],
     ['🚀 Take off', 'I tell Ray we need to take off right now.'],
+    ['☕ Sit with', 'I go and sit down beside whoever is nearest, without saying anything.'],
   ];
   const MOONS_EN = [['41','Experimentation'],['220','Assurance'],['56','Vow'],['21','Offense'],['61','March'],['20','Adamance'],['85','Rend'],['7','Dine'],['8','Titan'],['68','Artifice'],['5','Embrion'],['71','Gordion']];
   const courseText = (no, nm) => isEn() ? `I set the course for ${no}-${nm}.` : `경로를 ${no}-${nm}(으)로 설정한다.`;
@@ -306,9 +476,9 @@
     const moons = lang === 'en' ? MOONS_EN : MOONS;
     const bar = document.createElement('div');
     bar.id = 'tc-bar'; bar.dataset.lang = lang;
-    bar.innerHTML = acts.map(([l], i) => `<button type="button" data-i="${i}">${l}</button>`).join('') +
-      `<button type="button" id="tc-moon-btn" aria-expanded="false">🌙 ${lang === 'en' ? 'Moons' : '위성'}</button>` +
-      `<div id="tc-moons" hidden>${moons.map(([no, nm]) => `<button type="button" data-no="${no}" data-nm="${nm}">${no} ${nm}</button>`).join('')}</div>`;
+    bar.innerHTML = ACTIONS.map(([l], i) => `<button type="button" data-i="${i}">${l}</button>`).join('') +
+      `<button type="button" id="tc-moon-btn" aria-expanded="false">🌙 위성</button>` +
+      `<div id="tc-moons" hidden>${moons.map(([no, nm]) => `<button type="button" data-no="${no}" data-nm="${nm}">${no} ${MOONS.find(x => x[0] === no)[1]}</button>`).join('')}</div>`;
     const form = document.getElementById('send_form');
     if (form) form.prepend(bar); else document.body.append(bar);
     bar.addEventListener('click', (e) => {
@@ -325,6 +495,16 @@
     chat.dataset.tcMoon = '1';
     chat.addEventListener('click', (e) => {
       if (!isActive()) return;
+      const game = e.target.closest('.tc-game, .custom-tc-game');
+      if (game) {
+        const name = (game.dataset.game || game.firstElementChild?.textContent || '').trim();
+        const id = Number(game.closest('.mes')?.getAttribute('mesid')); const last = (ctx().chat?.length || 0) - 1;
+        if (id !== last) { if (typeof toastr !== 'undefined') toastr.info('이미 지나간 순간이에요.'); return; }
+        if (busy) return;
+        if (e.target.closest('.tc-game-dice')) { sendAndReply(diceResult(name)); return; }
+        TheCompanyGames.open(name, { note: [...game.children].filter(x => x.tagName !== 'CANVAS')[1]?.textContent || '', mode: chatStore().mode || state?.mode || '정규', onDone: (r) => sendAndReply(r.text) });
+        return;
+      }
       const row = e.target.closest('.tc-moon, .custom-tc-moon');
       if (!row) return;
       const spans = row.querySelectorAll(':scope > span');
@@ -386,7 +566,7 @@
           <label class="checkbox_label"><input type="checkbox" data-k="enabled"> 사용 (캐릭터 이름이 THE COMPANY일 때만 작동)</label>
           <label class="checkbox_label"><input type="checkbox" data-k="inject"> 직전 상태창을 확정 수치로 매 턴 다시 짚기</label>
           <label class="checkbox_label"><input type="checkbox" data-k="dice"> 판정 주사위 넣기</label>
-          <label class="checkbox_label"><input type="checkbox" data-k="panel"> 📡 레이더 패널 버튼 보이기</label>
+          <label class="checkbox_label"><input type="checkbox" data-k="panel"> 📡 함선 패널 버튼 보이기 (크루·난이도·메모)</label>
           <label class="checkbox_label"><input type="checkbox" data-k="bar"> 입력창 위 행동 버튼 바 보이기</label>
           <label class="checkbox_label"><input type="checkbox" data-k="draw"> 정규식을 허용 안 했을 때 상태창을 대신 그리기</label>
           <div class="tc-qr">
@@ -413,7 +593,7 @@
     addSettings();
     roll();
     for (const name of ['CHAT_CHANGED', 'MESSAGE_RECEIVED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'MESSAGE_UPDATED', 'CHARACTER_MESSAGE_RENDERED', 'MORE_MESSAGES_LOADED']) {
-      if (ev[name]) c.eventSource.on(ev[name], () => { setTimeout(refresh, 0); setTimeout(drawFallback, 120); });
+      if (ev[name]) c.eventSource.on(ev[name], () => { setTimeout(refresh, 0); setTimeout(drawFallback, 120); setTimeout(decorate, 160); });
     }
     if (ev.GENERATION_STARTED) {
       c.eventSource.on(ev.GENERATION_STARTED, (_type, _opts, dryRun) => {
