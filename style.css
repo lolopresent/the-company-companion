@@ -172,3 +172,7 @@
 #tc-about b{color:#7dffb0}
 #tc-kept p{margin:0 0 6px;line-height:1.6;color:#cfd8d1}
 #tc-kept b{color:#ffb347;margin-right:4px}
+#chat .tc-turn{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px}
+#chat .tc-turn span{padding:0 7px;border:1px solid currentColor;border-radius:4px;font-size:11px;line-height:1.7;white-space:nowrap;text-shadow:none}
+#chat .tc-turn .up{color:#7dffb0}
+#chat .tc-turn .dn{color:#ff8a7a}

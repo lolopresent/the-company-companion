@@ -89,8 +89,8 @@
     const num = (v) => { const n = parseFloat(String(v).replace(/,/g, '')); return Number.isFinite(n) ? n : null; };
     const out = [];
     const add = (label, x, y, unit) => { const p = num(x), q = num(y); if (p !== null && q !== null && p !== q) out.push([`${label} ${q > p ? '+' : '−'}${unit || ''}${Math.abs(q - p)}`, q > p]); };
-    add('체력', a.hp, b.hp); add('함선 고철', a.scrap, b.scrap, '₡'); add('할당량', a.sold, b.sold, '₡'); add('크레딧', a.credits, b.credits, '₡');
-    b.crew.forEach((c, i) => { if (!a.crew[i]) return; add(`${c.name} ♥`, a.crew[i].aff, c.aff); if (c.dead && !a.crew[i].dead) out.push([`${c.name} 사망`, false]); });
+    add('체력', a.hp, b.hp); if (!(num(b.sold) > num(a.sold))) add('함선 고철', a.scrap, b.scrap, '₡'); add('할당량', a.sold, b.sold, '₡'); add('크레딧', a.credits, b.credits, '₡');
+    b.crew.forEach((c, i) => { if (!a.crew[i]) return; add(`${c.name} 체력`, a.crew[i].hp, c.hp); add(`${c.name} ♥`, a.crew[i].aff, c.aff); if (c.dead && !a.crew[i].dead) out.push([`${c.name} 사망`, false]); });
     return out;
   }
 
@@ -140,15 +140,32 @@
   let gamesLoad = null;
   const loadGames = () => gamesLoad ||= import('./games.js').catch(e => { gamesLoad = null; console.error('[THE COMPANY Companion]', e); });
 
+  // 답장의 상태창에도 이번 턴에 바뀐 것을 한 줄로 적는다
+  const lastStatus = (msg) => { if (!msg || msg.is_user || typeof msg.mes !== 'string') return null; const h = msg.mes.match(/⟦STATUS [^⟧]*⟧/g); return h ? parse(h[h.length - 1]) : null; };
+  function turnLine() {
+    const chat = ctx().chat || [];
+    document.querySelectorAll('#chat .tc-crt:not([data-turn]), #chat .custom-tc-crt:not([data-turn])').forEach(box => {
+      box.dataset.turn = '1';
+      const id = Number(box.closest('.mes')?.getAttribute('mesid')), now = lastStatus(chat[id]); if (!now) return;
+      let before = null; for (let i = id - 1; i >= 0 && !before; i--) before = lastStatus(chat[i]);
+      const ch = changes(before, now); if (!ch.length || !box.children[1]) return;
+      const el = document.createElement('div'); el.className = 'tc-turn';
+      for (const [t, up] of ch) { const x = document.createElement('span'); x.className = up ? 'up' : 'dn'; x.textContent = t; el.append(x); }
+      box.children[1].after(el);
+    });
+  }
+
   // 답장 속 미니게임 카드에 그 장면의 도트 그림을 붙인다
   function decorate() {
     if (!globalThis.TheCompanyGames && document.querySelector('#chat .tc-game, #chat .custom-tc-game')) loadGames().then(() => { if (globalThis.TheCompanyGames) decorate(); });
+    turnLine();
     // 수거 기록: 개수와 합계를 적고, 많으면 접어 둔다
     document.querySelectorAll('#chat .tc-haul:not([data-pic]), #chat .custom-tc-haul:not([data-pic])').forEach(box => {
-      box.dataset.pic = '1'; const q = (c) => box.querySelector(`.${c}, .custom-${c}`), rows = [...box.querySelectorAll('.tc-hr, .custom-tc-hr')].map(r => ({ name: r.firstElementChild?.textContent.trim() || '', v: parseInt(String(r.lastElementChild?.textContent).replace(/[^\d]/g, ''), 10) || 0 }));
+      box.dataset.pic = '1'; const q = (c) => box.querySelector(`.${c}, .custom-${c}`), rows = [...box.querySelectorAll('.tc-hr, .custom-tc-hr')].map(r => ({ to: r.children[2]?.textContent.trim() || '', name: r.firstElementChild?.textContent.trim() || '', v: parseInt(String(r.lastElementChild?.textContent).replace(/[^\d]/g, ''), 10) || 0 }));
       const got = rows.filter(r => !r.name.startsWith('－')), many = rows.length > 6, t = q('tc-ht'), v = q('tc-hv'); if (!t || !v || !rows.length) return;
-      t.textContent = !got.length ? '내려놓음' : !many ? '주운 고철' : `주운 고철 ${got.length}개`;
-      const sum = got.reduce((n, r) => n + r.v, 0); const show = () => { v.textContent = `${sum ? `₡${sum} ` : ''}${box.open ? '▴' : '▾'}`; }; if (many) box.open = false; show(); box.addEventListener('toggle', show);
+      const put = !got.length && ['판매', '함선에 실음'].find(k => rows.every(r => r.to.includes(k.slice(0, 2))));
+      t.textContent = put ? put : !got.length ? '내려놓음' : !many ? '주운 고철' : `주운 고철 ${got.length}개`;
+      const sum = (put ? rows : got).reduce((n, r) => n + r.v, 0); const show = () => { v.textContent = `${sum ? `₡${sum} ` : ''}${box.open ? '▴' : '▾'}`; }; if (many) box.open = false; show(); box.addEventListener('toggle', show);
     });
     if (globalThis.TheCompanyGames) document.querySelectorAll('#chat .tc-game:not([data-pic]), #chat .custom-tc-game:not([data-pic])').forEach(card => {
       card.dataset.pic = '1'; const pic = TheCompanyGames.thumb((card.dataset.game || card.firstElementChild?.textContent || '').trim()); if (pic) card.prepend(pic);
