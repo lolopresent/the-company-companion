@@ -1,7 +1,7 @@
 /* 휴대폰 화면의 실리태번은 html 높이가 0이라 bottom 기준이 화면 밖으로 나간다. 그래서 top + dvh로 잡는다 */
 #tc-fab{position:fixed;right:14px;top:calc(100dvh - 206px);z-index:3000;width:46px;height:46px;border-radius:50%;border:1px solid #1f6b40;background:#070c09;color:#5cff9d;font-size:22px;cursor:pointer;box-shadow:0 0 16px rgba(92,255,157,.25)}
 #tc-fab:focus-visible{outline:2px solid #ff6a1a}
-#tc-panel{position:fixed;right:14px;top:calc(100dvh - 216px);transform:translateY(-100%);z-index:3000;box-sizing:border-box;width:min(340px,calc(100vw - 28px));max-height:min(640px,calc(100dvh - 240px));overflow:auto;overscroll-behavior:contain;background:#070c09;border:1px solid #1f6b40;border-radius:12px;padding:0 12px 12px;color:#d7e6dc;font:12px/1.6 Galmuri11,'DungGeunMo',sans-serif;text-align:left;box-shadow:0 10px 30px rgba(0,0,0,.55);scrollbar-width:thin;scrollbar-color:#1f6b40 transparent}
+#tc-panel{position:fixed;right:14px;top:calc(100dvh - 216px);transform:translateY(-100%);z-index:3000;box-sizing:border-box;width:min(340px,calc(100vw - 28px));max-height:min(480px,calc(100dvh - 240px));overflow:auto;overscroll-behavior:contain;background:#070c09;border:1px solid #1f6b40;border-radius:12px;padding:0 12px 12px;color:#d7e6dc;font:12px/1.6 Galmuri11,'DungGeunMo',sans-serif;text-align:left;box-shadow:0 10px 30px rgba(0,0,0,.55);scrollbar-width:thin;scrollbar-color:#1f6b40 transparent}
 #tc-panel[hidden],#tc-fab[hidden]{display:none}
 #tc-panel b{font-weight:700;color:inherit}
 #tc-panel p{margin:6px 0 0}
@@ -54,7 +54,7 @@
 #tc-panel :focus-visible{outline:2px solid #ff6a1a;outline-offset:1px}
 #tc-panel .tc-dice{display:flex;justify-content:space-between;align-items:center;margin-top:10px;color:#c9a6ff}
 #tc-panel .tc-dice button{background:#120f1a;border:1px solid #4b3a6b;color:#c9a6ff;border-radius:6px;padding:4px 10px;font:inherit;cursor:pointer;min-height:32px}
-@media (max-width:600px){#tc-panel{left:8px;right:8px;top:calc(100dvh - 8px);width:auto;max-height:72dvh}}
+@media (max-width:600px){#tc-panel{left:8px;right:8px;top:calc(100dvh - 8px);width:auto;max-height:54dvh}}
 @media (prefers-reduced-motion:reduce){#tc-panel *{animation:none!important;transition:none!important}}
 #tc-bar{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;width:100%;box-sizing:border-box;position:relative}
 #tc-bar[hidden]{display:none}
@@ -170,3 +170,5 @@
 #chat .mes:not(.last_mes) :is([class*='tc-'],[class*='tc-'] *){animation:none!important}
 #tc-about ul{margin:4px 0 8px;padding-left:1.1em;line-height:1.6;font-size:12.5px}
 #tc-about b{color:#7dffb0}
+#tc-kept p{margin:0 0 6px;line-height:1.6;color:#cfd8d1}
+#tc-kept b{color:#ffb347;margin-right:4px}

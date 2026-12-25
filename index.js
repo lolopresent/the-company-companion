@@ -7,7 +7,6 @@
 // 7) 패널에서 난이도·관계 깊이를 고르면 다음 답장부터 적용한다. 메모는 이 대화에만 저장되고 매 턴 함께 전해진다
 // 5) 카드 속 정규식이 아직 허용 안 됐으면, 한 줄 상태창(⟦…⟧)을 확장이 대신 카드 모양으로 그려 준다
 
-import './games.js';
 
 (() => {
   // 글꼴은 화면이 뜬 뒤 따로 받는다. CSS @import로 넣으면 다 받을 때까지 실리태번 로딩이 멈춘다.
@@ -113,8 +112,16 @@ import './games.js';
     }
   }
 
+  // 분기마다 남는 선택 기록 ⟦RECORD Q3 | 한 문장⟧. 같은 분기는 마지막 것만 쓴다
+  let kept = [];
+  function readKept() {
+    const m = new Map();
+    for (const msg of ctx().chat || []) if (msg && !msg.is_user && typeof msg.mes === 'string') for (const x of msg.mes.matchAll(/⟦RECORD Q?\s*(\d+)\s*\|\s*([^⟧]*?)⟧/g)) m.set(+x[1], x[2].trim());
+    kept = [...m].sort((a, b) => a[0] - b[0]).slice(-12);
+  }
+
   function readLatest() {
-    readLost();
+    readLost(); readKept();
     state = null; prev = null; rawLine = '';
     const chat = ctx().chat || [];
     for (let i = chat.length - 1; i >= 0; i--) {
@@ -129,8 +136,13 @@ import './games.js';
     }
   }
 
+  // 미니게임(114KB)은 이 봇의 미니게임 카드가 화면에 있을 때만 불러온다
+  let gamesLoad = null;
+  const loadGames = () => gamesLoad ||= import('./games.js').catch(e => { gamesLoad = null; console.error('[THE COMPANY Companion]', e); });
+
   // 답장 속 미니게임 카드에 그 장면의 도트 그림을 붙인다
   function decorate() {
+    if (!globalThis.TheCompanyGames && document.querySelector('#chat .tc-game, #chat .custom-tc-game')) loadGames().then(() => { if (globalThis.TheCompanyGames) decorate(); });
     // 수거 기록: 개수와 합계를 적고, 많으면 접어 둔다
     document.querySelectorAll('#chat .tc-haul:not([data-pic]), #chat .custom-tc-haul:not([data-pic])').forEach(box => {
       box.dataset.pic = '1'; const q = (c) => box.querySelector(`.${c}, .custom-${c}`), rows = [...box.querySelectorAll('.tc-hr, .custom-tc-hr')].map(r => ({ name: r.firstElementChild?.textContent.trim() || '', v: parseInt(String(r.lastElementChild?.textContent).replace(/[^\d]/g, ''), 10) || 0 }));
@@ -138,7 +150,7 @@ import './games.js';
       t.textContent = !got.length ? '내려놓음' : !many ? '주운 고철' : `주운 고철 ${got.length}개`;
       const sum = got.reduce((n, r) => n + r.v, 0); const show = () => { v.textContent = `${sum ? `₡${sum} ` : ''}${box.open ? '▴' : '▾'}`; }; if (many) box.open = false; show(); box.addEventListener('toggle', show);
     });
-    document.querySelectorAll('#chat .tc-game:not([data-pic]), #chat .custom-tc-game:not([data-pic])').forEach(card => {
+    if (globalThis.TheCompanyGames) document.querySelectorAll('#chat .tc-game:not([data-pic]), #chat .custom-tc-game:not([data-pic])').forEach(card => {
       card.dataset.pic = '1'; const pic = TheCompanyGames.thumb((card.dataset.game || card.firstElementChild?.textContent || '').trim()); if (pic) card.prepend(pic);
       const go = card.querySelector('.tc-game-go, .custom-tc-game-go'); if (!go) return;
       go.textContent = '미니게임 하기'; go.nextElementSibling?.remove();
@@ -217,6 +229,7 @@ import './games.js';
     c.setExtensionPrompt(MODULE, text, 1, 1, true, 0);
     // 로어북 열쇠말로 읽히면 안 되므로 따로, scan=false
     c.setExtensionPrompt(MODULE + '-pace', isActive() && settings().games && isEn() ? gamePace() : '', 1, 1, false, 0);
+    c.setExtensionPrompt(MODULE + '-kept', isActive() && kept.length ? `[Records of earlier quotas: what {{user}} chose. These are facts; let their consequences show when it fits]\n${kept.map(k => `- Q${k[0]}: ${k[1]}`).join('\n')}` : '', 1, 1, false, 0);
   }
 
   // ───── 패널 ─────
@@ -242,7 +255,7 @@ import './games.js';
         <div class="tc-lab">위험한 순간</div><div class="tc-seg" id="tc-gaming">${GAMING.map(([v, d], i) => `<button type="button" data-on="${i ? 0 : 1}"><b>${v}</b><small>${d}</small></button>`).join('')}</div>
       </details>
       <details id="tc-lost-box"><summary>잃어버린 기억 <span id="tc-lost-n"></span></summary><div id="tc-lost"></div></details>
-      <details id="tc-memo-box"><summary>잊으면 안 되는 일</summary>
+      <details id="tc-memo-box"><summary>잊으면 안 되는 일 <span id="tc-kept-n"></span></summary><div id="tc-kept"></div>
         <textarea id="tc-memo" rows="4" placeholder="예: 핀이 나 대신 다쳤다. 레이가 커피 약속을 했다."></textarea>
         <p class="tc-dim">이 대화에만 저장되고, 매 턴 봇에게 같이 전해져요.</p>
       </details>
@@ -256,6 +269,7 @@ import './games.js';
     fab.addEventListener('click', () => { if (!panel.hidden) return close(); panel.hidden = false; render(); loop(); });
     panel.querySelector('#tc-close').addEventListener('click', close);
     panel.querySelector('#tc-radar-box').addEventListener('toggle', loop);
+    panel.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { if (d.open) panel.querySelectorAll('details[open]').forEach(o => { if (o !== d) o.open = false; }); }));
     panel.querySelector('#tc-reroll').addEventListener('click', () => { roll(); applyPrompt(); render(); });
     panel.querySelector('#tc-gaming').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; settings().games = b.dataset.on === '1'; ctx().saveSettingsDebounced(); applyPrompt(); render(); });
     panel.querySelectorAll('.tc-seg[data-key]').forEach(box => box.addEventListener('click', (e) => {
@@ -272,12 +286,6 @@ import './games.js';
     panel.querySelector('#tc-memo').addEventListener('input', (e) => { chatStore().memo = e.target.value; saveStore(); applyPrompt(); });
   }
 
-  function hash(str) { let h = 2166136261; for (const ch of String(str)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
-
-  function dotPos(c) {
-    const h = hash(c.name); const z = c.zone || 2;
-    return { r: [0, 0.14, 0.36, 0.55, 0.74, 0.92][z] || 0.36, a: (h % 360 + z * 47) % 360 };
-  }
 
   function draw() {
     const cv = $('#tc-radar'); if (!cv) return;
@@ -294,13 +302,19 @@ import './games.js';
     }
     g.font = '11px Galmuri11, sans-serif'; g.fillStyle = '#3fae6c'; g.textAlign = 'center'; g.fillText('함선', W / 2, W / 2 + 3); g.fillText('깊은 곳', W / 2, 18);
     if (!state) return;
-    const mark = (p, color, name) => {
-      const x = W / 2 + Math.cos(p.a * Math.PI / 180) * R * p.r, y = W / 2 + Math.sin(p.a * Math.PI / 180) * R * p.r;
+    const label = (x, y, color, name, right) => {
       g.fillStyle = color; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill();
-      const right = x < W / 2; g.textAlign = right ? 'left' : 'right'; g.fillText(name, x + (right ? 8 : -8), y + 4);
+      g.textAlign = right ? 'left' : 'right'; g.fillText(name, x + (right ? 8 : -8), y + 4);
     };
-    for (const c of state.crew) if (!c.dead && !c.lost) mark(dotPos(c), c.color, c.name);
-    if (state.zone) mark(dotPos({ name: 'me', zone: state.zone }), '#ffffff', '나');
+    // 같은 구역에 여럿이면 자리를 나눠서 이름이 안 겹치게 한다
+    const all = state.crew.filter(c => !c.dead && !c.lost).map(c => [c.zone || 2, c.color, c.name]); if (state.zone) all.push([state.zone, '#ffffff', '나']);
+    for (const z of new Set(all.map(a => a[0]))) {
+      const L = all.filter(a => a[0] === z);
+      L.forEach((a, k) => {
+        if (z === 1) { const left = k % 2, row = Math.floor(k / 2) - (Math.ceil(L.length / 2) - 1) / 2; label(W / 2 + (left ? -20 : 20), W / 2 + row * 16, a[1], a[2], !left); return; }
+        const t = (z * 47 + 20 + k * 360 / L.length) * Math.PI / 180, r = R * [0, 0, 0.36, 0.55, 0.74, 0.92][z]; const x = W / 2 + Math.cos(t) * r; label(x, W / 2 + Math.sin(t) * r, a[1], a[2], x < W / 2);
+      });
+    }
   }
 
   function loop() {
@@ -335,6 +349,8 @@ import './games.js';
     const alive = lost.map((x, i) => ({ ...x, i })).filter(x => !(st.gone || []).includes(x.key));
     $('#tc-lost-n').textContent = alive.length ? `${alive.length}개` : '없음';
     $('#tc-lost').innerHTML = alive.length ? alive.map(x => { const told = (st.told || []).includes(x.key); return `<div class="tc-mem"><b>${esc(x.who)}</b><p>${esc(x.what)}</p><div><button type="button" data-k="told" data-i="${x.i}" class="${told ? 'on' : ''}" aria-pressed="${told}">얘기해 줬음</button><button type="button" data-k="gone" data-i="${x.i}">지우기</button></div></div>`; }).join('') + '<p class="tc-dim">여기 있는 동안은 대화가 길어져도 봇이 안 잊어요.</p>' : '<p class="tc-dim">누군가 죽었다 깨어나면 여기에 적혀요.</p>';
+    $('#tc-kept-n').textContent = kept.length ? `기록 ${kept.length}개` : '';
+    $('#tc-kept').innerHTML = kept.map(k => `<p><b>${k[0]}분기</b> ${esc(k[1])}</p>`).join('');
     const memo = $('#tc-memo'); if (document.activeElement !== memo) memo.value = st.memo || '';
     $('#tc-dice-text').textContent = lastDice ? `🎲 d20 ${lastDice.d20} · d100 ${lastDice.d100}` : '🎲 —';
     if (!state) { $('#tc-when').textContent = ''; body.innerHTML = '<p class="tc-dim">아직 상태창이 없어요. 첫 답장이 오면 채워져요.</p>'; return; }
@@ -415,7 +431,7 @@ import './games.js';
       if (!msg || msg.is_user || typeof msg.mes !== 'string' || !msg.extra?.display_text) return;
       const tags = msg.mes.match(/⟦[^⟧]*⟧/g); if (!tags) return;
       const el = m.querySelector('.mes_text'); if (!el || el.querySelector('.tc-restored, .tc-crt, .custom-tc-crt')) return;
-      const body = el.innerHTML.replace(/[⟦\[]{1,2}\s*(?:STATUS|ROUTE|LANDING|GET|DROP|REPORT|RADAR|ENCOUNTER|ENDING|FINAL|CONTRACT|GAME|LOST|상태|경로|착륙)[^⟧\]]*[⟧\]]{1,2}/gi, '').replace(/⟦[^⟧]*⟧/g, '');
+      const body = el.innerHTML.replace(/[⟦\[]{1,2}\s*(?:STATUS|ROUTE|LANDING|GET|DROP|REPORT|RADAR|ENCOUNTER|ENDING|FINAL|CONTRACT|GAME|LOST|RECORD|상태|경로|착륙)[^⟧\]]*[⟧\]]{1,2}/gi, '').replace(/⟦[^⟧]*⟧/g, '');
       const top = tags.filter(t => t.startsWith('⟦LANDING')).map(render).join('');
       const bottom = tags.filter(t => !t.startsWith('⟦LANDING')).map(render).join('');
       el.innerHTML = (top ? `<div class="tc-restored">${top}</div>` : '') + body + (bottom ? `<div class="tc-restored">${bottom}</div>` : '');
