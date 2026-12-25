@@ -279,7 +279,7 @@
       <details id="tc-about"><summary>이 확장이 하는 일</summary>
         <b>봇에게 매 턴 전해요</b><ul><li>방금 상태창의 숫자 (돈, 체력, 가방이 안 꼬이게)</li><li>진짜 주사위 값과 괴물이 나올지 여부</li><li>고른 난이도와 관계, 잃어버린 기억, 적어 둔 메모</li></ul>
         <b>화면에서 해요</b><ul><li>미니게임을 하고 결과를 이야기에 보내기</li><li>주운 고철 묶어 보여 주기, 행동 버튼, 이 패널</li></ul>
-        <p class="tc-dim">이야기, 말투, 규칙, 상태창 모양은 봇카드가 맡아요. 확장이 없어도 봇은 돌아가요.</p></details>
+        <p class="tc-dim">이야기, 말투, 규칙, 상태창 모양은 봇카드가 맡아요. 둘을 꼭 같이 써 주세요.</p></details>
       <div class="tc-dice"><span id="tc-dice-text">🎲 —</span><button type="button" id="tc-reroll">다시 굴리기</button></div>`;
     document.body.append(fab, panel);
     const close = () => { panel.hidden = true; cancelAnimationFrame(raf); };
