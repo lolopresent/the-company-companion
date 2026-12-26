@@ -165,18 +165,12 @@
         pin.style.gridColumn = String(c.zone); pin.style.opacity = c.dead ? '.45' : '1';
         (cols[c.zone] ??= []).push([pin, name]);
       }
-      // 같은 곳에 여럿이면 상자 하나에 같이 넣는다. 옆 칸이 비었으면 그만큼 넓혀 옆으로 늘어놓는다
-      const taken = new Set(Object.keys(cols).map(Number));
-      for (const [key, list] of Object.entries(cols)) {
-        const z = +key; if (list.length < 2) { list[0][0].style.gridRow = '1'; list[0][0].style.alignSelf = 'start'; continue; }
-        const free = (n) => n >= 1 && n <= 5 && !taken.has(n);
-        let l = z, r = z;
-        if (z === 1) while (free(r + 1)) r++; else if (z === 5) while (free(l - 1)) l--; else while (free(l - 1) && free(r + 1)) { l--; r++; }
-        for (let n = l; n <= r; n++) taken.add(n);
-        const group = document.createElement('div'); group.className = l === r ? 'tc-together tall' : 'tc-together';
-        group.style.gridColumn = `${l} / ${r + 1}`; group.style.justifySelf = l === r || z > 1 && z < 5 ? 'center' : z === 1 ? 'start' : 'end';
-        for (const [pin] of list.sort((x, y) => (x[0].style.opacity === '.45') - (y[0].style.opacity === '.45') || 0)) {
-          pin.style.cssText = `color:${pin.style.color};opacity:${pin.style.opacity};font-size:10.5px;line-height:15px;white-space:nowrap`; group.append(pin);
+      // 상자는 늘 자기 점 바로 아래에 두고 테두리도 그 점과 같은 색으로. 같은 곳에 여럿이면 상자 하나에 위아래로 넣는다
+      const HUE = ['', '#5cff9d', '#b8f06a', '#ffd34a', '#ff9a3a', '#ff4b3a'];
+      for (const [z, list] of Object.entries(cols)) {
+        const group = document.createElement('div'); group.className = 'tc-together'; group.style.gridColumn = z; group.style.borderColor = HUE[z] || '';
+        for (const [pin] of list.sort((x, y) => (x[0].style.opacity === '.45') - (y[0].style.opacity === '.45'))) {
+          pin.style.cssText = `color:${pin.style.color};opacity:${pin.style.opacity}`; group.append(pin);
         }
         pins.append(group);
       }

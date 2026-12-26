@@ -206,6 +206,5 @@
 #tc-panel.tc-dragging .tc-head,#tc-fab.tc-dragging{cursor:grabbing}
 #tc-panel.tc-dragging{border-color:#5cff9d}
 
-/* 위치 지도: 같은 곳에 있는 사람들 */
-.tc-together{grid-row:1;align-self:start;display:flex;flex-wrap:wrap;justify-content:center;gap:1px 9px;margin-top:4px;padding:1px 6px;border:1px solid #3fae6c;border-radius:3px;background:rgba(0,0,0,.35);box-sizing:border-box;max-width:100%}
-.tc-together.tall{flex-direction:column;flex-wrap:nowrap;align-items:center;max-width:none}
+/* 위치 지도: 점 아래 이름 상자 */
+.tc-together{grid-row:1;align-self:start;justify-self:center;display:flex;flex-direction:column;align-items:center;margin-top:4px;padding:1px 4px;border:1px solid #3fae6c;border-radius:3px;background:rgba(0,0,0,.35);font-size:10.5px;line-height:15px;white-space:nowrap}
