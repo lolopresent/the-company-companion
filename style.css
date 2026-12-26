@@ -90,6 +90,7 @@
 #tc-settings .tc-opt>span{flex:1;min-width:0}
 #tc-settings .tc-opt b{display:block;font-weight:600;line-height:1.35}
 #tc-settings .tc-opt small{display:block;margin-top:1px;font-size:12px;line-height:1.4;opacity:.72}
+#tc-settings .tc-opt em{display:inline-block;margin-left:7px;font-style:normal;font-weight:600;font-size:11px;color:#e4570d}
 #tc-settings .tc-opt input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
 #tc-settings .tc-sw{flex:none;position:relative;width:42px;height:24px;border-radius:12px;background:rgba(128,128,128,.5);transition:background .15s}
 #tc-settings .tc-sw::after{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.35);transition:transform .15s}
@@ -105,6 +106,7 @@
 #tc-settings .tc-acts button:hover{border-color:#e4570d}
 #tc-settings .tc-acts button:focus-visible{outline:2px solid #ff6a1a;outline-offset:1px}
 #tc-settings .tc-sheet p{margin:10px 0 0;font-size:12px;line-height:1.5;opacity:.72}
+#tc-settings .tc-sheet .tc-intro{margin:4px 0 6px;font-size:13px;opacity:.85}
 @media (prefers-reduced-motion:reduce){#tc-settings .tc-sw,#tc-settings .tc-sw::after{transition:none}}
 
 /* 미니게임 */
