@@ -201,18 +201,25 @@
     return ` Encounter check: ${lastDice.d100 <= p ? 'YES, if anyone enters a new area this turn something is there (signs first)' : 'NO new monster this turn'}. An encounter already under way continues either way.`;
   }
 
-  // 미니게임 간격: 방금 떴으면 쉬게 하고, 위험한 곳에서 한동안 안 떴으면 다시 일러 준다
+  // 미니게임 간격: 방금 떴으면 쉬게 하고, 위협이 코앞이면 바로, 조용해도 위험한 곳이면 한동안 안 떴을 때 일러 준다
+  const GAME_KINDS = '호흡통제 (something is near: hide, keep still, wait for the right moment) · 긴급탈출 (dash, burst through a door, outrun) · 패스코드 (door code) · 근접전투 (strike or grapple) · 매입협상 (haggle at the sales desk) · 교신복구 (find Ray in static) · 화물적재 (load scrap) · 심폐소생 (restart a heart) · 원격유도 (steer a crewmate by radar)';
   function gamePace() {
-    let since = 0, seen = false, danger = false, first = true;
+    let since = 0, seen = false, met = false, first = true;
     const chat = ctx().chat || [];
-    for (let i = chat.length - 1; i >= 0 && since < 12; i--) {
+    // 스와이프·재생성이면 곧 버려질 마지막 답장은 세지 않는다. 세면 그 답장의 카드 때문에 새 답장에서 카드가 막힌다
+    let i = chat.length - 1; if (redo && chat[i] && !chat[i].is_user) i--;
+    for (; i >= 0 && since < 12; i--) {
       const m = chat[i]; if (!m || m.is_user || m.is_system || typeof m.mes !== 'string') continue;
-      if (first) { first = false; danger = /⟦ENCOUNTER /.test(m.mes) || (!!state?.zone && String(state.zone) !== '1' && !/궤도|orbit/i.test(state?.moon || '')); }
+      if (first) { first = false; met = /⟦ENCOUNTER /.test(m.mes); }
       if (/⟦GAME /.test(m.mes)) { seen = true; break; }
       since++;
     }
     if (seen && since < 3) return '[Minigame pace] There was one very recently: write no ⟦GAME …⟧ line in this reply.';
-    if (danger && since >= 4) return '[Minigame pace] There has been none for a while. If this reply reaches a moment of hiding, sprinting, a locked door, a fight, a lost radio signal, loading, a stopped heart, guiding someone by radar or haggling, stop there and write the matching ⟦GAME kind | short Korean line⟧ before the status line. If nothing fits, do not force it.';
+    // 구역 번호(@2 등)를 빼먹은 상태창이면 장소 이름으로 본다
+    const out = !!state && !/궤도|orbit/i.test(state.moon) && (state.zone !== null ? state.zone > 1 : !/함선|\bship\b/i.test(state.loc));
+    const warned = !!state?.warn && !/^(없음|none|—|-)/i.test(state.warn.trim());
+    if (met || (out && warned)) return `[Minigame due now] A threat is close and no minigame has come up lately. Unless this reply only winds the danger down, carry the scene to the instant where {{user}}'s nerve, speed or timing decides it, stop before the result, and write ⟦GAME kind | one short Korean line⟧ on its own line just before the status line. {{user}}'s own attempt (hiding, waiting for the moment, running, opening a door, fighting) is such an instant: do not resolve it in prose. Pick the closest kind, spelled exactly: ${GAME_KINDS}.`;
+    if (out && since >= 3) return `[Minigame pace] There has been none for a while. If this reply reaches a moment of hiding, sprinting, a locked door, a fight, a lost radio signal, loading, a stopped heart, guiding someone by radar or haggling, stop there and write the matching ⟦GAME kind | one short Korean line⟧ before the status line. Kinds, spelled exactly: ${GAME_KINDS}. If nothing fits, do not force it.`;
     return '';
   }
 
@@ -248,6 +255,7 @@
 
   // 'reply' = 봇 답장 만드는 중, 'ghost' = 실리태번 기본 대필, 'idle' = 그 밖(대필 스크립트·요약 등은 신호 없이 요청을 보낸다)
   let phase = 'idle';
+  let redo = false; // 마지막 답장을 버리고 다시 쓰는 중(스와이프·재생성)
 
   function applyPrompt() {
     const c = ctx();
@@ -649,11 +657,12 @@
       c.eventSource.on(ev.GENERATION_STARTED, (type, _opts, dryRun) => {
         if (dryRun) return;
         phase = type === 'impersonate' ? 'ghost' : type === 'quiet' ? 'idle' : 'reply';
+        redo = type === 'swipe' || type === 'regenerate';
         if (!isActive()) return;
         if (settings().dice && phase === 'reply') roll();
         readLatest(); applyPrompt(); render();
       });
-      for (const name of ['GENERATION_ENDED', 'GENERATION_STOPPED']) if (ev[name]) c.eventSource.on(ev[name], () => { phase = 'idle'; applyPrompt(); });
+      for (const name of ['GENERATION_ENDED', 'GENERATION_STOPPED']) if (ev[name]) c.eventSource.on(ev[name], () => { phase = 'idle'; redo = false; applyPrompt(); });
     }
     refresh();
   }
