@@ -63,7 +63,9 @@
   const MODES = [['인턴', '덜 죽고 고철이 넉넉해요'], ['정규', '기본. 방심하면 죽어요'], ['야근', '자주 죽고 경고도 틀려요']];
   const BONDS = [['하드 워크', '고철과 괴물이 먼저'], ['릴레이션십', '크루와의 일상, 마음이 가면 연애도']];
   const GAMING = [['미니게임 발생', '중요한 순간에 카드가 떠요'], ['주사위로 정하기', '카드 없이 바로 이어져요']];
-  const zoneOf = (loc) => { const m = String(loc || '').match(/^@(\d)/); return m ? +m[1] : null; };
+  // 봇이 정문이나 비상구 바로 앞을 '안쪽'으로 적으면, 문 하나 사이인 바깥 사람과 두 칸이나 떨어져 보인다. 문 앞은 3(입구)으로 본다
+  const AT_DOOR = /(비상구|비상문|정문|fire exit|main entrance|front door)\s*(앞|옆|곁|안쪽|문틈|문턱|문간)?$/i;
+  const zoneOf = (loc) => { const m = String(loc || '').trim().match(/^@(\d)\s*(.*)$/); if (!m) return null; const z = +m[1]; return z > 3 && AT_DOOR.test(m[2].split('·')[0].trim()) ? 3 : z; };
   const clean = (loc) => String(loc || '').replace(/^@\d\s*/, '');
 
   function parse(line) {
@@ -140,6 +142,20 @@
   let gamesLoad = null;
   const loadGames = () => gamesLoad ||= import('./games.js').catch(e => { gamesLoad = null; console.error('[THE COMPANY Companion]', e); });
 
+  // 상태창 위치 지도에서 틀리게 보이는 것만 바로잡는다: 문 앞 칸, 안 보이는 사람이 차지한 자리, 죽은 사람, 긴 이름에 밀린 칸
+  function fixMap() {
+    document.querySelectorAll('#chat .tc-crt:not([data-map]), #chat .custom-tc-crt:not([data-map])').forEach(box => {
+      box.dataset.map = '1'; const s = lastStatus((ctx().chat || [])[Number(box.closest('.mes')?.getAttribute('mesid'))]); if (!s) return;
+      const pins = [...box.querySelectorAll('div')].find(d => d.style.display === 'grid' && /repeat\(5/.test(d.style.gridTemplateColumns) && d.firstElementChild?.style.justifySelf === 'center'); if (!pins) return;
+      pins.style.gridTemplateColumns = 'repeat(5,minmax(0,1fr))';
+      for (const pin of pins.children) {
+        const name = pin.textContent.trim(), c = name === '나' ? { zone: s.zone, dead: String(s.hp).includes('☠') } : s.crew.find(x => x.name === name); if (!c) continue;
+        if (!c.zone) { pin.style.display = 'none'; continue; }
+        pin.style.gridColumn = String(c.zone); pin.style.opacity = c.dead ? '.45' : '1';
+      }
+    });
+  }
+
   // 답장의 상태창에도 이번 턴에 바뀐 것을 한 줄로 적는다
   const lastStatus = (msg) => { if (!msg || msg.is_user || typeof msg.mes !== 'string') return null; const h = msg.mes.match(/⟦STATUS [^⟧]*⟧/g); return h ? parse(h[h.length - 1]) : null; };
   function turnLine() {
@@ -175,7 +191,7 @@
   // 답장 속 미니게임 카드에 그 장면의 도트 그림을 붙인다
   function decorate() {
     if (!globalThis.TheCompanyGames && document.querySelector('#chat .tc-game, #chat .custom-tc-game')) loadGames().then(() => { if (globalThis.TheCompanyGames) decorate(); });
-    turnLine();
+    turnLine(); fixMap();
     // 수거 기록: 개수와 합계를 적고, 많으면 접어 둔다
     document.querySelectorAll('#chat .tc-haul:not([data-pic]), #chat .custom-tc-haul:not([data-pic])').forEach(box => {
       box.dataset.pic = '1'; const q = (c) => box.querySelector(`.${c}, .custom-${c}`), rows = [...box.querySelectorAll('.tc-hr, .custom-tc-hr')].map(r => ({ to: r.children[2]?.textContent.trim() || '', name: r.firstElementChild?.textContent.trim() || '', v: parseInt(String(r.lastElementChild?.textContent).replace(/[^\d]/g, ''), 10) || 0 }));
@@ -246,7 +262,7 @@
     const s = settings();
     const parts = [];
     if (s.inject && rawLine) {
-      parts.push((isEn() ? '[Locked state · from the last status line] Write the new status line by adding or subtracting only what actually changed this turn. Never change numbers without a reason.\n' : '[확정 상태 · 직전 상태창 기준] 아래 값에서 이번 턴에 실제로 일어난 변화만 더하고 빼서 새 상태창을 쓸 것. 근거 없이 숫자를 바꾸지 말 것.\n') + rawLine);
+      parts.push((isEn() ? '[Locked state · from the last status line] Write the new status line by adding or subtracting only what actually changed this turn. Never change numbers without a reason. In the zone marks, right beside a main entrance or fire exit is @3, not @4.\n' : '[확정 상태 · 직전 상태창 기준] 아래 값에서 이번 턴에 실제로 일어난 변화만 더하고 빼서 새 상태창을 쓸 것. 근거 없이 숫자를 바꾸지 말 것.\n') + rawLine);
     }
     if (s.dice && lastDice) {
       if (isEn()) parts.push(`[Judgment dice this turn] d20=${lastDice.d20}, d100=${lastDice.d100}. Use these for risky action outcomes, random events, Company tasks and revival checks (d20: 1–5 bad, 6–14 success at a cost, 15–20 good). Never show dice values in the narration.${encounterLine()}`);
