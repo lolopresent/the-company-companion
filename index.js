@@ -165,14 +165,15 @@
         pin.style.gridColumn = String(c.zone); pin.style.opacity = c.dead ? '.45' : '1';
         (cols[c.zone] ??= []).push([pin, name]);
       }
-      // 같은 칸에 여럿이면 상자 너비를 가장 긴 이름에 맞춰, 네모와 이름의 시작 줄이 나란하게 (안 보이는 긴 이름을 겹쳐 두면 어떤 글꼴에서도 맞는다)
+      // 같은 칸에 여럿이면 상자 너비를 가장 긴 이름에 맞추고 내용은 가운데 둔다 (안 보이는 긴 이름을 겹쳐 두면 어떤 글꼴에서도 너비가 같다)
       for (const list of Object.values(cols)) {
         const long = list.map(x => x[1]).sort((a, b) => b.length - a.length)[0];
         for (const [pin, name] of list) {
           if (name.length === long.length) continue;
-          const label = document.createElement('span'); label.style.cssText = 'display:inline-grid;text-align:left';
-          label.innerHTML = `<span style="grid-area:1/1">${esc(name)}</span><span style="grid-area:1/1;visibility:hidden" aria-hidden="true">${esc(long)}</span>`;
-          [...pin.childNodes].filter(n => n.nodeType === 3).forEach(n => n.remove()); pin.append(label);
+          const front = document.createElement('span'), size = document.createElement('span');
+          size.innerHTML = `${pin.firstElementChild.outerHTML}${esc(long)}`; size.style.cssText = 'grid-area:1/1;visibility:hidden'; size.setAttribute('aria-hidden', 'true');
+          front.append(...pin.childNodes); front.style.cssText = 'grid-area:1/1;justify-self:center';
+          pin.style.display = 'grid'; pin.append(front, size);
         }
       }
     });
