@@ -165,16 +165,20 @@
         pin.style.gridColumn = String(c.zone); pin.style.opacity = c.dead ? '.45' : '1';
         (cols[c.zone] ??= []).push([pin, name]);
       }
-      // 같은 칸에 여럿이면 상자 너비를 가장 긴 이름에 맞추고 내용은 가운데 둔다 (안 보이는 긴 이름을 겹쳐 두면 어떤 글꼴에서도 너비가 같다)
-      for (const list of Object.values(cols)) {
-        const long = list.map(x => x[1]).sort((a, b) => b.length - a.length)[0];
-        for (const [pin, name] of list) {
-          if (name.length === long.length) continue;
-          const front = document.createElement('span'), size = document.createElement('span');
-          size.innerHTML = `${pin.firstElementChild.outerHTML}${esc(long)}`; size.style.cssText = 'grid-area:1/1;visibility:hidden'; size.setAttribute('aria-hidden', 'true');
-          front.append(...pin.childNodes); front.style.cssText = 'grid-area:1/1;justify-self:center';
-          pin.style.display = 'grid'; pin.append(front, size);
+      // 같은 곳에 여럿이면 상자 하나에 같이 넣는다. 옆 칸이 비었으면 그만큼 넓혀 옆으로 늘어놓는다
+      const taken = new Set(Object.keys(cols).map(Number));
+      for (const [key, list] of Object.entries(cols)) {
+        const z = +key; if (list.length < 2) { list[0][0].style.gridRow = '1'; list[0][0].style.alignSelf = 'start'; continue; }
+        const free = (n) => n >= 1 && n <= 5 && !taken.has(n);
+        let l = z, r = z;
+        if (z === 1) while (free(r + 1)) r++; else if (z === 5) while (free(l - 1)) l--; else while (free(l - 1) && free(r + 1)) { l--; r++; }
+        for (let n = l; n <= r; n++) taken.add(n);
+        const group = document.createElement('div'); group.className = l === r ? 'tc-together tall' : 'tc-together';
+        group.style.gridColumn = `${l} / ${r + 1}`; group.style.justifySelf = l === r || z > 1 && z < 5 ? 'center' : z === 1 ? 'start' : 'end';
+        for (const [pin] of list.sort((x, y) => (x[0].style.opacity === '.45') - (y[0].style.opacity === '.45') || 0)) {
+          pin.style.cssText = `color:${pin.style.color};opacity:${pin.style.opacity};font-size:10.5px;line-height:15px;white-space:nowrap`; group.append(pin);
         }
+        pins.append(group);
       }
     });
   }
