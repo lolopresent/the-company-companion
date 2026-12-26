@@ -206,10 +206,16 @@
 #tc-panel.tc-dragging .tc-head,#tc-fab.tc-dragging{cursor:grabbing}
 #tc-panel.tc-dragging{border-color:#5cff9d}
 
-/* 위치 지도: 점 아래 이름 상자 */
-.tc-together{grid-row:1;align-self:start;justify-self:center;margin-top:4px;padding:1px 5px;border:1px solid #3fae6c;border-radius:3px;background:rgba(0,0,0,.35);font-size:10.5px;line-height:15px;white-space:nowrap}
-.tc-together>div{display:flex;justify-content:center;gap:8px}
-.tc-together i{display:inline-block;width:6px;height:6px;margin-right:4px;vertical-align:1px}
-.tc-together .dim{opacity:.5}
-.tc-together .lost{opacity:.75}
-.tc-nowhere{grid-row:2;grid-column:1/-1;margin-top:4px;text-align:center;font-size:10.5px;color:#3fae6c}
+/* 위치 지도: 세로 점선 */
+.tc-depth{font-size:11px;line-height:19px}
+.tc-lv{position:relative;display:flex;border-radius:3px}
+.tc-lv>b{flex:none;box-sizing:border-box;width:5.9em;padding-left:21px;font-weight:400;color:var(--z);text-shadow:0 0 4px var(--z);white-space:nowrap}
+.tc-lv::before{content:'';position:absolute;z-index:1;left:4px;top:5px;width:9px;height:9px;box-sizing:border-box;border:2px solid var(--z);border-radius:2px;background:#04170c;box-shadow:0 0 6px var(--z)}
+.tc-lv:not(:last-child)::after{content:'';position:absolute;left:8px;top:14px;height:10px;border-left:2px dashed var(--z);opacity:.6}
+.tc-lv>div{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:0 9px}
+.tc-lv span{white-space:nowrap}
+.tc-lv i{display:inline-block;width:6px;height:6px;margin-right:4px;vertical-align:1px}
+.tc-lv.empty>b,.tc-lv.empty::before{opacity:.45}
+.tc-lv.me{background:rgba(255,255,255,.09)}
+.tc-lv .dead{opacity:.5}
+.tc-lv .lost{opacity:.75}

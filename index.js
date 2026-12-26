@@ -161,40 +161,22 @@
     return 0;
   }
 
-  // 상태창 위치 지도: 이름 상자를 늘 자기 점 바로 아래에, 점과 같은 색 테두리로 둔다.
-  // 사람이 몰린 칸은 넓히고 빈 칸은 좁혀서(점도 같이 움직인다) 이름을 줄이지 않고도 두 줄을 넘지 않게 한다
+  // 상태창 위치 지도: 가로 점선을 세로로 세운다. 아래로 갈수록 깊은 곳이고, 이름은 자기 줄 옆에 나란히 놓인다
   function fixMap() {
-    const HUE = ['', '#5cff9d', '#b8f06a', '#ffd34a', '#ff9a3a', '#ff4b3a'], WIDE = 254, MIN = 36;
+    const STOPS = [['함선', '#5cff9d'], ['실외', '#b8f06a'], ['입구', '#ffd34a'], ['안쪽', '#ff9a3a'], ['깊은 곳', '#ff4b3a']];
     document.querySelectorAll('#chat .tc-crt:not([data-map]), #chat .custom-tc-crt:not([data-map])').forEach(box => {
       box.dataset.map = '1'; const id = Number(box.closest('.mes')?.getAttribute('mesid')), s = lastStatus((ctx().chat || [])[id]); if (!s) return;
       const grids = [...box.querySelectorAll('div')].filter(d => d.style.display === 'grid' && /repeat\(5/.test(d.style.gridTemplateColumns));
       const pins = grids.find(d => d.firstElementChild?.style.justifySelf === 'center'), stops = grids.find(d => d !== pins); if (!pins || !stops) return;
-      const cols = [0, 1, 2, 3, 4, 5].map(() => []);
-      for (const pin of pins.children) {
-        const name = pin.textContent.trim(), c = name === '나' ? { name, loc: s.loc, zone: s.zone, dead: String(s.hp).includes('☠') } : s.crew.find(x => x.name === name); if (!c) continue;
-        const z = c.zone ?? 0; cols[z || lastSeen(c, id)].push({ text: c.dead ? name : z ? name : `${name}?`, color: pin.style.color, dim: c.dead ? 2 : z ? 0 : 1 });
+      const rows = [[], [], [], [], [], []];
+      for (const c of [{ name: '나', color: '#ffffff', loc: s.loc, zone: s.zone, dead: String(s.hp).includes('☠'), me: true }, ...s.crew]) {
+        const z = c.zone ?? 0; rows[z || lastSeen(c, id)].push({ ...c, cls: c.dead ? 'dead' : z ? '' : 'lost' });
       }
-      // 이름을 두 줄 안에 나눠 담는다. 둘이면 위아래, 셋부터는 더 긴 줄이 가장 짧아지는 곳에서 나눈다
-      const px = (list) => list.reduce((n, p) => n + p.text.length * 10.5 + (p.dot ? 10 : 0), 0) + (list.length - 1) * 8;
-      const rows = cols.map(list => {
-        list.sort((x, y) => x.dim - y.dim); list.forEach(p => { p.dot = list.length < 3; });
-        if (list.length < 2) return [list];
-        let best = null; for (let i = 1; i < list.length; i++) { const r = [list.slice(0, i), list.slice(i)], w = Math.max(...r.map(px)); if (!best || w < best.w) best = { r, w }; } return best.r;
-      });
-      const need = rows.map((r, z) => z && cols[z].length ? Math.max(MIN, Math.max(...r.map(px)) + 14) : MIN);
-      // 고르게 나누되, 모자라는 칸만 필요한 만큼 넓힌다
-      let rest = [1, 2, 3, 4, 5], room = WIDE; const width = [];
-      for (;;) { const big = rest.filter(z => need[z] > room / rest.length); if (!big.length || big.length === rest.length) break; big.forEach(z => { width[z] = need[z]; room -= need[z]; }); rest = rest.filter(z => !big.includes(z)); }
-      rest.forEach(z => { width[z] = room / rest.length; });
-      const all = width.reduce((a, b) => a + (b || 0), 0), pct = width.map(w => w / all * 100), mid = []; let x = 0; for (let z = 1; z < 6; z++) { mid[z] = x + pct[z] / 2; x += pct[z]; }
-      const template = pct.slice(1).map(w => `minmax(0,${w.toFixed(2)}fr)`).join(' ');
-      pins.style.gridTemplateColumns = stops.style.gridTemplateColumns = template;
-      [...stops.children].filter(d => d.style.position === 'absolute').forEach((d, i) => {
-        d.style.left = `${mid[1].toFixed(2)}%`; d.style.right = `${(100 - mid[5]).toFixed(2)}%`;
-        if (!i) d.style.background = `linear-gradient(90deg,${[1, 2, 3, 4, 5].map(z => `${HUE[z]} ${((mid[z] - mid[1]) / (mid[5] - mid[1]) * 100).toFixed(1)}%`).join(',')})`;
-      });
-      const who = (p) => `<span style="color:${p.color}"${['', ' class="lost"', ' class="dim"'][p.dim]}>${p.dot ? `<i style="background:${p.color}"></i>` : ''}${esc(p.text)}</span>`;
-      pins.innerHTML = rows.map((r, z) => !cols[z].length ? '' : z ? `<div class="tc-together" style="grid-column:${z};border-color:${HUE[z]}">${r.map(l => `<div>${l.map(who).join('')}</div>`).join('')}</div>` : `<div class="tc-nowhere">신호 없음 ${cols[0].map(who).join(' ')}</div>`).join('');
+      const who = (p) => `<span class="${p.cls}" style="color:${p.color}"><i style="background:${p.color}"></i>${esc(p.name)}${p.cls === 'lost' ? '?' : ''}</span>`;
+      const line = (label, color, list) => `<div class="tc-lv${list.length ? '' : ' empty'}${list.some(p => p.me) ? ' me' : ''}" style="--z:${color}"><b>${label}</b><div>${list.sort((x, y) => (x.cls === 'dead') - (y.cls === 'dead')).map(who).join('')}</div></div>`;
+      stops.removeAttribute('style'); stops.className = 'tc-depth';
+      stops.innerHTML = STOPS.map(([label, color], i) => line(label, color, rows[i + 1])).join('') + (rows[0].length ? line('모름', '#8fa597', rows[0]) : '');
+      pins.remove();
     });
   }
 
