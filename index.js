@@ -165,13 +165,16 @@
         pin.style.gridColumn = String(c.zone); pin.style.opacity = c.dead ? '.45' : '1';
         (cols[c.zone] ??= []).push([pin, name]);
       }
-      // 상자는 늘 자기 점 바로 아래에 두고 테두리도 그 점과 같은 색으로. 같은 곳에 여럿이면 상자 하나에 위아래로 넣는다
+      // 상자는 늘 자기 점 바로 아래에 두고 테두리도 그 점과 같은 색으로. 둘까지는 이름을 위아래로,
+      // 셋부터는 첫 글자만 모아 두 줄을 넘지 않게 한다 (색은 위쪽 크루 칸의 이름 색과 같다)
       const HUE = ['', '#5cff9d', '#b8f06a', '#ffd34a', '#ff9a3a', '#ff4b3a'];
       for (const [z, list] of Object.entries(cols)) {
         const group = document.createElement('div'); group.className = 'tc-together'; group.style.gridColumn = z; group.style.borderColor = HUE[z] || '';
-        for (const [pin] of list.sort((x, y) => (x[0].style.opacity === '.45') - (y[0].style.opacity === '.45'))) {
+        for (const [pin] of list.sort((x, y) => (x[0].style.opacity < 1) - (y[0].style.opacity < 1))) {
           pin.style.cssText = `color:${pin.style.color};opacity:${pin.style.opacity}`; group.append(pin);
+          if (list.length > 2) { const name = pin.textContent.trim(); pin.title = name; pin.textContent = name[0]; }
         }
+        if (list.length > 2) { group.classList.add('many'); group.style.width = `${(list.length === 4 ? 2 : 3) * 15 + 6}px`; }
         pins.append(group);
       }
     });
