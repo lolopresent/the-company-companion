@@ -279,6 +279,47 @@
   const $ = (sel) => document.querySelector(sel);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
+  // 끌어서 옮기기. 화면 크기가 기기마다 달라서 자리는 이 기기(브라우저)에만 저장한다
+  const POS_KEY = 'tc-companion-pos';
+  const readPos = () => { try { return JSON.parse(localStorage.getItem(POS_KEY)) || {}; } catch { return {}; } };
+  const writePos = (p) => { try { localStorage.setItem(POS_KEY, JSON.stringify(p)); } catch { /* 저장이 막힌 브라우저면 이번에만 옮겨진다 */ } };
+  let pos = readPos();
+  function place(el, key) {
+    const p = pos[key]; el.classList.toggle('tc-placed', !!p);
+    if (!p) { el.style.left = el.style.top = ''; return; }
+    if (el.hidden) return;
+    // 위쪽 메뉴 줄 밑으로 들어가면 다시 잡을 수 없으니 그 아래까지만
+    const bar = $('#top-bar')?.getBoundingClientRect(), top = bar && bar.height && bar.top < 10 && bar.bottom < innerHeight / 3 ? bar.bottom : 0;
+    const fit = (v, min, max) => Math.round(Math.max(min + 6, Math.min(v, max - 6)));
+    const x = fit(p.x, 0, innerWidth - el.offsetWidth), y = fit(p.y, top, innerHeight - el.offsetHeight);
+    el.style.left = `${x}px`; el.style.top = `${y}px`;
+    // 테마 때문에 기준점이 화면 왼쪽 위가 아니면 그만큼 바로잡는다
+    const b = el.getBoundingClientRect(), dx = Math.round(x - b.left), dy = Math.round(y - b.top);
+    if (dx || dy) { el.style.left = `${x + dx}px`; el.style.top = `${y + dy}px`; }
+  }
+  const placeAll = () => { for (const [sel, key] of [['#tc-fab', 'fab'], ['#tc-panel', 'panel']]) { const el = $(sel); if (el) place(el, key); } };
+  function draggable(el, handle, key) {
+    let from = null, moved = false;
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button || (handle !== el && e.target.closest('button'))) return;
+      const b = el.getBoundingClientRect(); from = { id: e.pointerId, x: e.clientX, y: e.clientY, l: b.left, t: b.top }; moved = false;
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!from || e.pointerId !== from.id) return;
+      const dx = e.clientX - from.x, dy = e.clientY - from.y;
+      if (!moved) { if (Math.hypot(dx, dy) < 6) return; moved = true; handle.setPointerCapture(e.pointerId); el.classList.add('tc-dragging'); }
+      pos[key] = { x: from.l + dx, y: from.t + dy }; place(el, key);
+    });
+    const end = (e) => {
+      if (!from || e.pointerId !== from.id) return; from = null; if (!moved) return;
+      el.classList.remove('tc-dragging'); const b = el.getBoundingClientRect(); pos[key] = { x: Math.round(b.left), y: Math.round(b.top) }; writePos(pos);
+      setTimeout(() => { moved = false; }, 0);
+    };
+    handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
+    // 끌고 놓은 것이 누른 것으로 처리되지 않게
+    handle.addEventListener('click', (e) => { if (moved) { e.preventDefault(); e.stopImmediatePropagation(); moved = false; } }, true);
+  }
+
   function ensurePanel() {
     if ($('#tc-fab')) return;
     const fab = document.createElement('button');
@@ -287,7 +328,7 @@
     panel.id = 'tc-panel'; panel.hidden = true;
     const seg = (key, list) => `<div class="tc-seg" data-key="${key}">${list.map(([v, d]) => `<button type="button" data-v="${v}"><b>${v}</b><small>${d}</small></button>`).join('')}</div>`;
     panel.innerHTML = `
-      <div class="tc-head"><b>THE COMPANY</b><span id="tc-when"></span><button type="button" id="tc-close" aria-label="닫기">✕</button></div>
+      <div class="tc-head" title="끌어서 옮기기"><i class="tc-grip" aria-hidden="true"></i><b>THE COMPANY</b><span id="tc-when"></span><button type="button" id="tc-close" aria-label="닫기">✕</button></div>
       <div id="tc-body"></div>
       <details id="tc-radar-box"><summary>레이더</summary><canvas id="tc-radar" width="480" height="480"></canvas></details>
       <details id="tc-set"><summary>난이도 · 관계 <span id="tc-set-now"></span></summary>
@@ -307,13 +348,16 @@
         <p class="tc-dim">이야기, 말투, 규칙, 상태창 모양은 봇카드가 맡아요. 둘을 꼭 같이 써 주세요.</p></details>
       <div class="tc-dice"><span id="tc-dice-text">🎲 —</span><button type="button" id="tc-reroll">다시 굴리기</button></div>`;
     document.body.append(fab, panel);
+    draggable(fab, fab, 'fab'); draggable(panel, panel.querySelector('.tc-head'), 'panel');
+    window.addEventListener('resize', placeAll);
+    if (window.ResizeObserver) new ResizeObserver(() => { if (!panel.classList.contains('tc-dragging')) place(panel, 'panel'); }).observe(panel);
     const close = () => { panel.hidden = true; cancelAnimationFrame(raf); };
-    fab.addEventListener('click', () => { if (!panel.hidden) return close(); panel.hidden = false; render(); loop(); });
+    fab.addEventListener('click', () => { if (!panel.hidden) return close(); panel.hidden = false; render(); place(panel, 'panel'); loop(); });
     panel.querySelector('#tc-close').addEventListener('click', close);
     panel.querySelector('#tc-radar-box').addEventListener('toggle', loop);
     panel.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { if (d.open) panel.querySelectorAll('details[open]').forEach(o => { if (o !== d) o.open = false; }); }));
     panel.querySelector('#tc-reroll').addEventListener('click', () => { roll(); applyPrompt(); render(); });
-    panel.querySelector('#tc-gaming').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; settings().games = b.dataset.on === '1'; ctx().saveSettingsDebounced(); applyPrompt(); render(); });
+    panel.querySelector('#tc-gaming').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; settings().games = b.dataset.on === '1'; ctx().saveSettingsDebounced(); applyPrompt(); render(); syncSettings(); });
     panel.querySelectorAll('.tc-seg[data-key]').forEach(box => box.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       const st = chatStore(), key = box.dataset.key, now = state?.[key] || (key === 'mode' ? '정규' : '하드 워크');
@@ -418,7 +462,7 @@
 
   function showPanel(on) {
     const fab = $('#tc-fab'), panel = $('#tc-panel');
-    if (fab) fab.hidden = !on;
+    if (fab) { fab.hidden = !on; place(fab, 'fab'); }
     if (panel && !on) { panel.hidden = true; cancelAnimationFrame(raf); }
   }
 
@@ -584,7 +628,7 @@
     if (active && settings().bar) { ensureBar(); showBar(true); } else showBar(false);
     drawFallback();
     if (active) { bindMoonClicks(); watchChat(); restoreTranslated(); }
-    applyPrompt();
+    applyPrompt(); syncSettings();
   }
 
   // ───── 퀵리플라이 세트 만들기 (QR 목록에서 켜고 끌 수 있게) ─────
@@ -602,46 +646,69 @@
       MOONS.forEach(([no, nm], i) => api.createQuickReply(QR_MOON, `${no} ${nm}`, { message: send(`I set the course for ${no}-${MOONS_EN[i][1]}.`), title: `${nm}(으)로 이동` }));
       try { api.addGlobalSet(QR_ACT, true); } catch {}
       try { api.addGlobalSet(QR_MOON, true); } catch {}
-      s.qrInit = true; s.bar = false;   // QR로 대신하니 자체 버튼 바는 끈다
+      settings().qrInit = true; settings().bar = false;   // QR로 대신하니 자체 버튼 바는 끈다
       ctx().saveSettingsDebounced();
       showBar(false);
-      const box = document.querySelector('#tc-settings input[data-k="bar"]'); if (box) box.checked = false;
+      syncSettings();
       return true;
     } catch (e) { console.error('[THE COMPANY Companion] QR 세트 생성 실패', e); return false; }
   }
 
   // ───── 설정 화면 ─────
+  const OPTIONS = [
+    ['봇에게 전하기', [
+      ['inject', '숫자 기억', '돈, 체력, 가방이 안 꼬이게 매 턴 짚어 줘요'],
+      ['dice', '판정 주사위', '성공과 실패, 괴물 조우를 진짜 난수로 정해요'],
+      ['games', '미니게임', '끄면 위험한 순간도 주사위로 넘어가요']]],
+    ['화면에 보이기', [
+      ['panel', '📡 함선 패널', '크루, 레이더, 난이도, 메모'],
+      ['bar', '행동 버튼', '입력창 위에 줍기, 숨기, 도망 같은 버튼을 둬요'],
+      ['draw', '상태창 대신 그리기', '카드의 정규식을 허용 안 했을 때만 나서요']]],
+  ];
   function addSettings() {
     const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
     if (!host || document.getElementById('tc-settings')) return;
-    const s = settings();
     const box = document.createElement('div');
     box.id = 'tc-settings';
+    const row = ([k, name, note]) => `<label class="tc-opt"><span><b>${name}</b><small>${note}</small></span><input type="checkbox" role="switch" data-k="${k}"><i class="tc-sw" aria-hidden="true"></i></label>`;
     box.innerHTML = `
       <div class="inline-drawer">
-        <div class="inline-drawer-toggle inline-drawer-header"><b>THE COMPANY Companion</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
+        <div class="inline-drawer-toggle inline-drawer-header">
+          <span class="tc-mark" aria-hidden="true"><span>THE<br>COMPANY</span></span>
+          <span class="tc-name"><b>THE COMPANY</b><small id="tc-now"></small></span>
+          <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
         <div class="inline-drawer-content">
-          <label class="checkbox_label"><input type="checkbox" data-k="enabled"> 사용 (캐릭터 이름이 THE COMPANY일 때만 작동)</label>
-          <label class="checkbox_label"><input type="checkbox" data-k="inject"> 직전 상태창을 확정 수치로 매 턴 다시 짚기</label>
-          <label class="checkbox_label"><input type="checkbox" data-k="dice"> 판정 주사위 넣기</label>
-          <label class="checkbox_label"><input type="checkbox" data-k="panel"> 📡 함선 패널 버튼 보이기 (크루·난이도·메모)</label>
-          <label class="checkbox_label"><input type="checkbox" data-k="bar"> 입력창 위 행동 버튼 바 보이기</label>
-          <label class="checkbox_label"><input type="checkbox" data-k="draw"> 정규식을 허용 안 했을 때 상태창을 대신 그리기</label>
-          <div class="tc-qr">
-            <div class="menu_button tc-qr-btn" id="tc-qr-make" title="THE COMPANY 행동 / 위성 세트를 새로 만들어요"><i class="fa-solid fa-rotate"></i><span>퀵리플라이 세트 다시 만들기</span></div>
-            <small class="tc-qr-hint">행동·위성 버튼은 퀵리플라이 세트(THE COMPANY 행동 / 위성)로 들어가요. 끄고 켜는 건 퀵리플라이 설정에서.</small>
+          <div class="tc-sheet">
+            ${row(['enabled', '확장 사용', '캐릭터 이름이 THE COMPANY인 대화에서만 움직여요'])}
+            <div class="tc-opts">${OPTIONS.map(([t, list]) => `<div class="tc-group"><h4>${t}</h4>${list.map(row).join('')}</div>`).join('')}</div>
+            <div class="tc-acts">
+              <button type="button" id="tc-pos-reset">패널 제자리로</button>
+              <button type="button" id="tc-qr-make">퀵리플라이 다시 만들기</button>
+            </div>
+            <p>패널은 윗줄을, 📡 버튼은 버튼째로 끌면 옮겨져요. 행동과 위성 버튼은 퀵리플라이 설정에서도 켜고 끌 수 있어요.</p>
           </div>
         </div>
       </div>`;
     host.append(box);
     box.querySelectorAll('input[data-k]').forEach(inp => {
-      inp.checked = !!s[inp.dataset.k];
       inp.addEventListener('change', () => { settings()[inp.dataset.k] = inp.checked; ctx().saveSettingsDebounced(); refresh(); });
     });
-    box.querySelector('#tc-qr-make')?.addEventListener('click', async () => {
+    box.querySelector('#tc-pos-reset').addEventListener('click', () => { pos = {}; writePos(pos); placeAll(); if (typeof toastr !== 'undefined') toastr.success('패널과 📡 버튼을 제자리로 돌렸어요.'); });
+    box.querySelector('#tc-qr-make').addEventListener('click', async () => {
       const ok = await makeQrSets(true);
       if (typeof toastr !== 'undefined') ok ? toastr.success('퀵리플라이 세트를 만들었어요.') : toastr.warning('퀵리플라이 확장이 꺼져 있어요.');
     });
+    syncSettings();
+  }
+  // 📡 패널에서 바꾼 것도 설정 칸에 바로 보이게
+  function syncSettings() {
+    const box = document.getElementById('tc-settings'); if (!box) return;
+    const s = settings();
+    box.querySelectorAll('input[data-k]').forEach(i => { i.checked = !!s[i.dataset.k]; if (i.dataset.k !== 'enabled') i.disabled = !s.enabled; });
+    box.classList.toggle('off', !s.enabled);
+    const now = box.querySelector('#tc-now'), on = isActive();
+    now.textContent = !s.enabled ? '꺼 뒀어요' : on ? '이 대화에서 작동 중' : '봇과 대화하면 켜져요'; now.classList.toggle('on', on);
   }
 
   function init() {
