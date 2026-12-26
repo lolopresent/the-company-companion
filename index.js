@@ -684,10 +684,6 @@
             <p class="tc-intro">${lines('THE COMPANY 봇과 같이 쓰는 확장이에요.|숫자 기억, 주사위, 미니게임을 맡아요.|잘 모르겠으면 그대로 두면 돼요.')}</p>
             ${row(['enabled', '확장 사용', 'THE COMPANY 봇에서만 움직여요.'])}
             <div class="tc-opts">${OPTIONS.map(([t, list]) => `<div class="tc-group"><h4>${t}</h4>${list.map(row).join('')}</div>`).join('')}</div>
-            <div class="tc-acts">
-              <button type="button" id="tc-pos-reset">패널 제자리로</button>
-              <button type="button" id="tc-qr-make">퀵리플라이 만들기</button>
-            </div>
             <p>${lines('패널은 윗줄을 잡고 끌면 옮겨져요.|📡 버튼도 끌어서 옮길 수 있어요.')}</p>
           </div>
         </div>
@@ -695,11 +691,6 @@
     host.append(box);
     box.querySelectorAll('input[data-k]').forEach(inp => {
       inp.addEventListener('change', () => { settings()[inp.dataset.k] = inp.checked; ctx().saveSettingsDebounced(); refresh(); });
-    });
-    box.querySelector('#tc-pos-reset').addEventListener('click', () => { pos = {}; writePos(pos); placeAll(); if (typeof toastr !== 'undefined') toastr.success('패널과 📡 버튼을 제자리로 돌렸어요.'); });
-    box.querySelector('#tc-qr-make').addEventListener('click', async () => {
-      const ok = await makeQrSets(true);
-      if (typeof toastr !== 'undefined') ok ? toastr.success('퀵리플라이 세트를 만들었어요.') : toastr.warning('퀵리플라이 확장이 꺼져 있어요.');
     });
     syncSettings();
   }

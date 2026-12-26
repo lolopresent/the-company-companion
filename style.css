@@ -101,10 +101,6 @@
 #tc-settings .tc-group h4{margin:0 0 2px;font-size:13px;font-weight:700;color:#e4570d}
 #tc-settings.off .tc-opts{opacity:.45}
 #tc-settings.off .tc-opts .tc-opt{cursor:default}
-#tc-settings .tc-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-#tc-settings .tc-acts button{flex:1 1 130px;min-height:40px;padding:6px 10px;border:1px solid var(--SmartThemeBorderColor,rgba(128,128,128,.4));border-radius:8px;background:rgba(128,128,128,.12);color:inherit;font:inherit;cursor:pointer}
-#tc-settings .tc-acts button:hover{border-color:#e4570d}
-#tc-settings .tc-acts button:focus-visible{outline:2px solid #ff6a1a;outline-offset:1px}
 #tc-settings .tc-sheet p{margin:10px 0 0;font-size:12px;line-height:1.5;opacity:.72}
 #tc-settings .tc-sheet small>span,#tc-settings .tc-sheet p>span{display:block;text-wrap:balance}
 #tc-settings .tc-sheet .tc-intro{margin:4px 0 6px;font-size:13px;opacity:.85}
