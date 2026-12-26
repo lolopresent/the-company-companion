@@ -80,9 +80,7 @@
 @media (prefers-reduced-motion:reduce){.custom-tc-blink,.tc-blink,.custom-tc-cursor,.tc-cursor,.custom-tc-crt,.tc-crt{animation:none}}
 
 /* 설정 화면 (글자색과 선은 쓰는 테마를 따라간다) */
-#tc-settings .inline-drawer-header{display:flex;align-items:center;gap:11px;padding:7px 10px 7px 7px}
-#tc-settings .tc-mark{flex:none;display:grid;place-items:center;width:46px;height:38px;border-radius:7px;background:#0b0705;overflow:hidden}
-#tc-settings .tc-mark span{padding:2px 3px 1px;border:1.5px solid #ff6a1a;outline:1px solid #ff6a1a;outline-offset:1.5px;transform:rotate(-7deg);color:#ff6a1a;font:700 7px/1.1 Arial,sans-serif;text-align:center;text-shadow:none}
+#tc-settings .inline-drawer-header{display:flex;align-items:center;gap:10px}
 #tc-settings .tc-name{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3;text-align:left}
 #tc-settings .tc-name small{font-weight:400;font-size:12px;opacity:.72}
 #tc-settings .tc-name small.on::before{content:'';display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:#2fae66}

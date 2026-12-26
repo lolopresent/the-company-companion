@@ -674,7 +674,6 @@
     box.innerHTML = `
       <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header">
-          <span class="tc-mark" aria-hidden="true"><span>THE<br>COMPANY</span></span>
           <span class="tc-name"><b>THE COMPANY</b><small id="tc-now"></small></span>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
