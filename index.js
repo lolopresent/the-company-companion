@@ -155,6 +155,23 @@
     });
   }
 
+  const say = (t) => { if (typeof toastr !== 'undefined') toastr.info(t); };
+  // 카드에서 게임 이름과 상황 한 줄을 읽는다. 다른 확장이 메시지를 다시 그리며 data-game을 지웠으면 글자에서 읽고, 앞에 붙인 그림은 건너뛴다
+  const gameInfo = (card) => { const t = [...card.children].filter(x => x.tagName !== 'CANVAS').map(x => x.textContent.trim()); return [(card.dataset.game || t[0] || '').trim(), t[1] || '']; };
+  // 이 카드 뒤로 이야기가 이어졌는지. 그림만 올라온 메시지나 숨긴 메시지는 이야기로 치지 않는다
+  const movedOn = (id) => (ctx().chat || []).slice(id + 1).some(m => m && !m.is_system && (m.is_user || (!m.extra?.media?.length && !m.extra?.image && String(m.mes || '').trim())));
+  async function playGame(card, name, note, dice) {
+    const id = Number(card.closest('.mes')?.getAttribute('mesid'));
+    if (movedOn(id)) return say('이미 지나간 순간이에요.');
+    if (busy) return say('답장이 오는 중이에요. 끝나면 다시 눌러 주세요.');
+    await loadGames(); const G = globalThis.TheCompanyGames;
+    if (!G) return say('미니게임을 불러오지 못했어요. 새로고침하고 다시 눌러 주세요.');
+    if (!G.act(name)) return say(`'${name}'은 모르는 미니게임이에요. 행동을 글로 써 주세요.`);
+    if (dice) return sendAndReply(diceResult(name));
+    if (G.live && !document.getElementById('tc-game-wrap')) G.close(); // 창만 사라지고 켜진 것으로 남은 게임 정리
+    G.open(name, { note, mode: chatStore().mode || state?.mode || '정규', onDone: (r) => sendAndReply(r.text) });
+  }
+
   // 답장 속 미니게임 카드에 그 장면의 도트 그림을 붙인다
   function decorate() {
     if (!globalThis.TheCompanyGames && document.querySelector('#chat .tc-game, #chat .custom-tc-game')) loadGames().then(() => { if (globalThis.TheCompanyGames) decorate(); });
@@ -168,12 +185,14 @@
       const sum = (put ? rows : got).reduce((n, r) => n + r.v, 0); const show = () => { v.textContent = `${sum ? `₡${sum} ` : ''}${box.open ? '▴' : '▾'}`; }; if (many) box.open = false; show(); box.addEventListener('toggle', show);
     });
     if (globalThis.TheCompanyGames) document.querySelectorAll('#chat .tc-game:not([data-pic]), #chat .custom-tc-game:not([data-pic])').forEach(card => {
-      card.dataset.pic = '1'; const pic = TheCompanyGames.thumb((card.dataset.game || card.firstElementChild?.textContent || '').trim()); if (pic) card.prepend(pic);
+      card.dataset.pic = '1'; const [name, note] = gameInfo(card), pic = TheCompanyGames.thumb(name); if (pic) card.prepend(pic);
       const go = card.querySelector('.tc-game-go, .custom-tc-game-go'); if (!go) return;
       go.textContent = '미니게임 하기'; go.nextElementSibling?.remove();
       const two = document.createElement('div'); two.className = 'tc-game-two'; go.replaceWith(two);
       const dice = document.createElement('button'), play = document.createElement('button');
       play.type = dice.type = 'button'; play.className = 'tc-game-play'; play.textContent = '미니게임 하기'; dice.className = 'tc-game-dice'; dice.textContent = '주사위로 정하기'; two.append(play, dice);
+      // 버튼에 직접 달아서, 다른 확장이나 테마가 바깥에서 누름을 가로채도 열리게
+      for (const b of [play, dice]) b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); playGame(card, name, note, b === dice); });
     });
   }
 
@@ -598,15 +617,7 @@
     chat.addEventListener('click', (e) => {
       if (!isActive()) return;
       const game = e.target.closest('.tc-game, .custom-tc-game');
-      if (game) {
-        const name = (game.dataset.game || game.firstElementChild?.textContent || '').trim();
-        const id = Number(game.closest('.mes')?.getAttribute('mesid')); const last = (ctx().chat?.length || 0) - 1;
-        if (id !== last) { if (typeof toastr !== 'undefined') toastr.info('이미 지나간 순간이에요.'); return; }
-        if (busy) return;
-        if (e.target.closest('.tc-game-dice')) { sendAndReply(diceResult(name)); return; }
-        TheCompanyGames.open(name, { note: [...game.children].filter(x => x.tagName !== 'CANVAS')[1]?.textContent || '', mode: chatStore().mode || state?.mode || '정규', onDone: (r) => sendAndReply(r.text) });
-        return;
-      }
+      if (game) { playGame(game, ...gameInfo(game), !!e.target.closest('.tc-game-dice')); return; }
       const row = e.target.closest('.tc-moon, .custom-tc-moon');
       if (!row) return;
       const spans = row.querySelectorAll(':scope > span');
