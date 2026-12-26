@@ -657,20 +657,22 @@
   // ───── 설정 화면 ─────
   const OPTIONS = [
     ['봇에게 전하기', [
-      ['inject', '숫자 기억', '돈, 체력, 가방을 매 턴 봇에게 다시 알려 줘요. 끄면 대화가 길어질수록 숫자가 틀어지기 쉬워요.', 1],
-      ['dice', '판정 주사위', '성공과 실패, 괴물이 나올지를 진짜 주사위로 정해요. 끄면 AI가 알아서 정해서 덜 위험해질 수 있어요.', 1],
-      ['games', '미니게임', '숨기, 도망, 싸움 같은 순간에 게임 카드가 떠요. 끄면 카드 없이 판정 주사위로 이어져요.']]],
+      ['inject', '숫자 기억', '돈, 체력, 가방을 매 턴 짚어 줘요.|끄면 숫자가 점점 틀어질 수 있어요.', 1],
+      ['dice', '판정 주사위', '성패와 괴물 등장을 주사위로 정해요.|끄면 AI가 알아서 정해요.', 1],
+      ['games', '미니게임', '위험한 순간에 게임 카드가 떠요.|끄면 카드 없이 주사위로 정해요.']]],
     ['화면에 보이기', [
-      ['panel', '📡 함선 패널', '크루 상태, 레이더, 난이도, 메모를 보는 창이에요. 끄면 📡 버튼이 사라져요.'],
-      ['bar', '행동 버튼', '입력창 위에 줍기, 숨기, 도망 버튼을 둬요. 퀵리플라이로 쓰고 있으면 꺼 두면 돼요.'],
-      ['draw', '상태창 대신 그리기', '상태창이 ⟦STATUS …⟧ 같은 글자로 보일 때 화면으로 바꿔 줘요. 평소엔 아무 일도 안 해요.', 1]]],
+      ['panel', '📡 함선 패널', '크루, 레이더, 난이도, 메모를 봐요.|끄면 📡 버튼이 사라져요.'],
+      ['bar', '행동 버튼', '입력창 위에 줍기, 숨기 버튼을 둬요.|퀵리플라이를 쓰면 꺼도 돼요.'],
+      ['draw', '상태창 대신 그리기', '상태창이 글자로 깨지면 고쳐 그려요.|평소엔 아무 일도 안 해요.', 1]]],
   ];
   function addSettings() {
     const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
     if (!host || document.getElementById('tc-settings')) return;
     const box = document.createElement('div');
     box.id = 'tc-settings';
-    const row = ([k, name, note, rec]) => `<label class="tc-opt"><span><b>${name}${rec ? '<em>켜 두기 추천</em>' : ''}</b><small>${note}</small></span><input type="checkbox" role="switch" data-k="${k}"><i class="tc-sw" aria-hidden="true"></i></label>`;
+    // 문장마다 한 줄씩. 좁은 화면에서도 말이 중간에 끊기지 않게
+    const lines = (t) => t.split('|').map(x => `<span>${x}</span>`).join('');
+    const row = ([k, name, note, rec]) => `<label class="tc-opt"><span><b>${name}${rec ? '<em>켜 두기 추천</em>' : ''}</b><small>${lines(note)}</small></span><input type="checkbox" role="switch" data-k="${k}"><i class="tc-sw" aria-hidden="true"></i></label>`;
     box.innerHTML = `
       <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header">
@@ -679,14 +681,14 @@
         </div>
         <div class="inline-drawer-content">
           <div class="tc-sheet">
-            <p class="tc-intro">리썰 컴퍼니 봇 THE COMPANY와 같이 쓰는 확장이에요. 숫자를 기억하고, 주사위를 굴리고, 미니게임을 띄워요. 잘 모르겠으면 처음 그대로 두면 돼요.</p>
-            ${row(['enabled', '확장 사용', '캐릭터 이름이 THE COMPANY인 대화에서만 움직여요'])}
+            <p class="tc-intro">${lines('THE COMPANY 봇과 같이 쓰는 확장이에요.|숫자 기억, 주사위, 미니게임을 맡아요.|잘 모르겠으면 그대로 두면 돼요.')}</p>
+            ${row(['enabled', '확장 사용', 'THE COMPANY 봇에서만 움직여요.'])}
             <div class="tc-opts">${OPTIONS.map(([t, list]) => `<div class="tc-group"><h4>${t}</h4>${list.map(row).join('')}</div>`).join('')}</div>
             <div class="tc-acts">
               <button type="button" id="tc-pos-reset">패널 제자리로</button>
-              <button type="button" id="tc-qr-make">퀵리플라이 다시 만들기</button>
+              <button type="button" id="tc-qr-make">퀵리플라이 만들기</button>
             </div>
-            <p>패널은 윗줄을, 📡 버튼은 버튼째로 끌면 옮겨져요. 행동과 위성 버튼은 퀵리플라이 설정에서도 켜고 끌 수 있어요.</p>
+            <p>${lines('패널은 윗줄을 잡고 끌면 옮겨져요.|📡 버튼도 끌어서 옮길 수 있어요.')}</p>
           </div>
         </div>
       </div>`;

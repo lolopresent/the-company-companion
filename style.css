@@ -106,6 +106,7 @@
 #tc-settings .tc-acts button:hover{border-color:#e4570d}
 #tc-settings .tc-acts button:focus-visible{outline:2px solid #ff6a1a;outline-offset:1px}
 #tc-settings .tc-sheet p{margin:10px 0 0;font-size:12px;line-height:1.5;opacity:.72}
+#tc-settings .tc-sheet small>span,#tc-settings .tc-sheet p>span{display:block;text-wrap:balance}
 #tc-settings .tc-sheet .tc-intro{margin:4px 0 6px;font-size:13px;opacity:.85}
 @media (prefers-reduced-motion:reduce){#tc-settings .tc-sw,#tc-settings .tc-sw::after{transition:none}}
 
