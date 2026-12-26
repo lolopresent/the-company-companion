@@ -63,9 +63,19 @@
   const MODES = [['인턴', '덜 죽고 고철이 넉넉해요'], ['정규', '기본. 방심하면 죽어요'], ['야근', '자주 죽고 경고도 틀려요']];
   const BONDS = [['하드 워크', '고철과 괴물이 먼저'], ['릴레이션십', '크루와의 일상, 마음이 가면 연애도']];
   const GAMING = [['미니게임 발생', '중요한 순간에 카드가 떠요'], ['주사위로 정하기', '카드 없이 바로 이어져요']];
-  // 봇이 정문이나 비상구 바로 앞을 '안쪽'으로 적으면, 문 하나 사이인 바깥 사람과 두 칸이나 떨어져 보인다. 문 앞은 3(입구)으로 본다
-  const AT_DOOR = /(비상구|비상문|정문|fire exit|main entrance|front door)\s*(앞|옆|곁|안쪽|문틈|문턱|문간)?$/i;
-  const zoneOf = (loc) => { const m = String(loc || '').trim().match(/^@(\d)\s*(.*)$/); if (!m) return null; const z = +m[1]; return z > 3 && AT_DOOR.test(m[2].split('·')[0].trim()) ? 3 : z; };
+  // 구역 번호(@2 등)는 봇이 어림잡아 적어 자주 틀린다. 글로 적은 위치와 어긋나면 글을 믿고, 글로 알 수 없을 때만 번호를 쓴다
+  const DOOR = /비상구|비상문|정문|fire exit|main entrance|front door/i;
+  function zoneByText(text, z) {
+    const t = String(text || '').split(/[·,(]/)[0].trim();
+    if (!t || /(으로|로|향해|가는|돌아가는)(\s|$)/.test(t)) return z; // '함선으로 이동'처럼 가는 중이면 글만으로는 모른다
+    if (DOOR.test(t)) return /바깥|밖|외부|외벽|outside/i.test(t) ? 2 : /(비상구|비상문|정문|exit|entrance|door)\s*(앞|옆|곁|안쪽|안|문틈|문턱|문간|홀|로비|현관)?$/i.test(t) ? 3 : z;
+    if (/함선|\bship\b/i.test(t)) return /밖|바깥|앞|옆|근처|주변|아래|지붕|outside/i.test(t) ? 2 : 1;
+    if (/^(터미널|조종석|선실|침상|충전기)(\s*(앞|옆))?$/.test(t)) return 1;
+    if (/실외|야외|바깥|숲|능선|착륙|절벽|협곡|벌판|눈밭|외벽|시설\s*(앞|밖|옆)|outside/i.test(t)) return 2;
+    if (z < 3 && /시설\s*(\d+층|지하|안|내부)|복도|기계실|보일러실|계단실/.test(t)) return /지하|보일러실/.test(t) ? 5 : 4;
+    return z;
+  }
+  const zoneOf = (loc) => { const m = String(loc || '').trim().match(/^(?:@(\d)\s*)?(.*)$/), z = m[1] === undefined ? null : +m[1]; return z === 0 ? 0 : zoneByText(m[2], z); };
   const clean = (loc) => String(loc || '').replace(/^@\d\s*/, '');
 
   function parse(line) {
