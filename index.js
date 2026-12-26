@@ -158,10 +158,22 @@
       box.dataset.map = '1'; const s = lastStatus((ctx().chat || [])[Number(box.closest('.mes')?.getAttribute('mesid'))]); if (!s) return;
       const pins = [...box.querySelectorAll('div')].find(d => d.style.display === 'grid' && /repeat\(5/.test(d.style.gridTemplateColumns) && d.firstElementChild?.style.justifySelf === 'center'); if (!pins) return;
       pins.style.gridTemplateColumns = 'repeat(5,minmax(0,1fr))';
+      const cols = {};
       for (const pin of pins.children) {
         const name = pin.textContent.trim(), c = name === '나' ? { zone: s.zone, dead: String(s.hp).includes('☠') } : s.crew.find(x => x.name === name); if (!c) continue;
         if (!c.zone) { pin.style.display = 'none'; continue; }
         pin.style.gridColumn = String(c.zone); pin.style.opacity = c.dead ? '.45' : '1';
+        (cols[c.zone] ??= []).push([pin, name]);
+      }
+      // 같은 칸에 여럿이면 상자 너비를 가장 긴 이름에 맞춰, 네모와 이름의 시작 줄이 나란하게 (안 보이는 긴 이름을 겹쳐 두면 어떤 글꼴에서도 맞는다)
+      for (const list of Object.values(cols)) {
+        const long = list.map(x => x[1]).sort((a, b) => b.length - a.length)[0];
+        for (const [pin, name] of list) {
+          if (name.length === long.length) continue;
+          const label = document.createElement('span'); label.style.cssText = 'display:inline-grid;text-align:left';
+          label.innerHTML = `<span style="grid-area:1/1">${esc(name)}</span><span style="grid-area:1/1;visibility:hidden" aria-hidden="true">${esc(long)}</span>`;
+          [...pin.childNodes].filter(n => n.nodeType === 3).forEach(n => n.remove()); pin.append(label);
+        }
       }
     });
   }
