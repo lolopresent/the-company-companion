@@ -405,7 +405,7 @@ let seenAt = 0, gap = 16, after = false;
     btn.addEventListener('contextmenu', e => e.preventDefault());
     const key = (v) => (e) => { if (e.code === 'Space' && !e.repeat) press(v)(e); };
     return { get phase() { return phase; }, get breath() { return breath; }, keydown: key(true), keyup: key(false), tick(now) {
-      if (!t0) { t0 = last = now; } const s = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (!t0) { t0 = last = now; } const dt = Math.min(0.05, (now - last) / 1000); t0 += now - last - dt * 1000; const s = (now - t0) / 1000; last = now;
       const w = waves.find(v => s >= v[0] - 0.55 && s <= v[1] + 0.6), near = !!w && s >= w[0] && s <= w[1], soon = !!w && s < w[0];
       breath = clamp(breath + (on ? -0.3 : 0.75) * dt); const heard = near && (!on || breath <= 0); if (heard) exposed += dt;
       phase = near ? 'near' : soon ? 'soon' : ''; text(say, heard ? '들렸다' : near ? '바로 앞에 있다' : soon ? '온다' : '멀어졌다');

@@ -116,9 +116,13 @@
 
   // 죽었다 깨어나며 잃은 기억 장부. 대화 전체의 ⟦LOST 이름 | 기억⟧에서 매번 다시 뽑으므로 스와이프·삭제·분기에도 맞는다
   let lost = [];
+  function historyForTurn() {
+    const chat = ctx().chat || [];
+    return redo && chat.length && !chat.at(-1)?.is_user ? chat.slice(0,-1) : chat;
+  }
   function readLost() {
     const seen = new Set(); lost = [];
-    for (const msg of ctx().chat || []) {
+    for (const msg of historyForTurn()) {
       if (!msg || msg.is_user || typeof msg.mes !== 'string') continue;
       for (const m of msg.mes.matchAll(/⟦LOST ([^|⟧]*?)\s*\|\s*([^⟧]*?)⟧/g)) { const key = `${m[1].trim()}|${m[2].trim()}`; if (!seen.has(key)) { seen.add(key); lost.push({ key, who: m[1].trim(), what: m[2].trim() }); } }
     }
@@ -128,14 +132,14 @@
   let kept = [];
   function readKept() {
     const m = new Map();
-    for (const msg of ctx().chat || []) if (msg && !msg.is_user && typeof msg.mes === 'string') for (const x of msg.mes.matchAll(/⟦RECORD Q?\s*(\d+)\s*\|\s*([^⟧]*?)⟧/g)) m.set(+x[1], x[2].trim());
+    for (const msg of historyForTurn()) if (msg && !msg.is_user && typeof msg.mes === 'string') for (const x of msg.mes.matchAll(/⟦RECORD Q?\s*(\d+)\s*\|\s*([^⟧]*?)⟧/g)) m.set(+x[1], x[2].trim());
     kept = [...m].sort((a, b) => a[0] - b[0]).slice(-12);
   }
 
   function readLatest() {
     readLost(); readKept();
     state = null; prev = null; rawLine = '';
-    const chat = ctx().chat || [];
+    const chat = historyForTurn();
     for (let i = chat.length - 1; i >= 0; i--) {
       const msg = chat[i];
       if (!msg || msg.is_user || typeof msg.mes !== 'string') continue;
@@ -170,7 +174,7 @@
       const pins = grids.find(d => d.firstElementChild?.style.justifySelf === 'center'), stops = grids.find(d => d !== pins); if (!pins || !stops) return;
       const rows = [[], [], [], [], [], []];
       for (const c of [{ name: '나', color: '#ffffff', loc: s.loc, zone: s.zone, dead: String(s.hp).includes('☠'), me: true }, ...s.crew]) {
-        const z = c.zone ?? 0; rows[z || lastSeen(c, id)].push({ ...c, cls: c.dead ? 'dead' : z ? '' : 'lost' });
+        const z = Number.isInteger(c.zone) && c.zone >= 0 && c.zone <= 5 ? c.zone : 0; const at = c.zone && !z ? 0 : z || lastSeen(c, id); rows[Number.isInteger(at) && at >= 0 && at <= 5 ? at : 0].push({ ...c, cls: c.dead ? 'dead' : z ? '' : 'lost' });
       }
       const who = (p) => `<span class="${p.cls}" style="color:${p.color}"><i style="background:${p.color}"></i>${esc(p.name)}${p.cls === 'lost' ? '?' : ''}</span>`;
       const line = (label, color, list) => `<div class="tc-lv${list.length ? '' : ' empty'}${list.some(p => p.me) ? ' me' : ''}" style="--z:${color}"><b>${label}</b><div>${list.sort((x, y) => (x.cls === 'dead') - (y.cls === 'dead')).map(who).join('')}</div></div>`;
@@ -684,25 +688,123 @@
 
   // ───── 퀵리플라이 세트 만들기 (QR 목록에서 켜고 끌 수 있게) ─────
   const QR_ACT = 'THE COMPANY 행동', QR_MOON = 'THE COMPANY 위성';
+  // Only the exact set created by this running extension can be resumed.
+  // A persisted name is a warning after reload, never proof of ownership.
+  const qrJobs = new Map();
+  let qrBusy = false;
+  const qrRows = set => set?.qrList?.map(({ id, label, message, title }) => ({ id, label, message, title }));
+  const matchesQr = (item, expected) => item && expected && item.label === expected.label &&
+    item.message === expected.message && item.title === expected.title;
   async function makeQrSets(force) {
     const api = globalThis.quickReplyApi;
-    if (!api) return false;
-    const s = settings();
-    if (s.qrInit && !force) return true;
-    const send = (t) => `/send ${t.replace(/\|/g, '｜')} | /trigger`;
-    try {
-      await api.createSet(QR_ACT, {});
-      ACTIONS.forEach(([label], i) => api.createQuickReply(QR_ACT, label, { message: send(ACTIONS_EN[i][1]), title: ACTIONS_EN[i][1] }));
-      await api.createSet(QR_MOON, {});
-      MOONS.forEach(([no, nm], i) => api.createQuickReply(QR_MOON, `${no} ${nm}`, { message: send(`I set the course for ${no}-${MOONS_EN[i][1]}.`), title: `${nm}(으)로 이동` }));
-      try { api.addGlobalSet(QR_ACT, true); } catch {}
-      try { api.addGlobalSet(QR_MOON, true); } catch {}
-      settings().qrInit = true; settings().bar = false;   // QR로 대신하니 자체 버튼 바는 끈다
+    if (!force || qrBusy || typeof api?.listSets !== 'function') return false;
+    qrBusy = true;
+    const send = t => `/send ${t.replace(/\|/g, '｜')} | /trigger`;
+    const plans = [
+      [QR_ACT, ACTIONS.map(([label], i) => ({ label, message: send(ACTIONS_EN[i][1]), title: ACTIONS_EN[i][1] }))],
+      [QR_MOON, MOONS.map(([no, nm], i) => ({ label: `${no} ${nm}`, message: send(`I set the course for ${no}-${MOONS_EN[i][1]}.`), title: `${nm}(으)로 이동` }))],
+    ];
+    const exists = name => api.listSets().some(x => (x?.name ?? x) === name);
+    const active = (name,job) => api.getSetByName?.(name) === job.set &&
+      JSON.stringify(qrRows(job.set)) === job.snapshot;
+    const mark = () => {
+      const s = settings();
+      s.qrPending = [...new Set([...(s.qrPending ?? []), ...qrJobs.keys()])];
+      s.qrInit = false;
       ctx().saveSettingsDebounced();
-      showBar(false);
+    };
+    const readDisk = async () => {
+      const res = await fetch('/api/settings/get', {method:'POST', headers:ctx().getRequestHeaders(), body:'{}', cache:'no-store'});
+      if (!res.ok) throw Error('QR storage unavailable');
+      const disk = (await res.json()).quickReplyPresets;
+      if (!Array.isArray(disk)) throw Error('Missing QR storage');
+      return disk;
+    };
+    // Never adopt a set found by name after an asynchronous failure.
+    const reconcile = async (name,job) => {
+      const copies = (await readDisk()).filter(x => x?.name === name);
+      const current = api.getSetByName?.(name);
+      if (!job.set) return !current && !exists(name) && !copies.length ? 'absent' : 'blocked';
+      if (current !== job.set || !active(name,job) || job.snapshot !== '[]' ||
+          JSON.stringify(current) !== job.empty) return 'blocked';
+      // The server may have committed the first write before the connection failed.
+      if (copies.length && (copies.length !== 1 || JSON.stringify(copies[0]) !== job.empty)) return 'blocked';
+      return 'resume';
+    };
+    try {
+      for (const [name, plan] of plans) {
+        let job = qrJobs.get(name);
+        if (job?.initial) {
+          const status = await reconcile(name,job);
+          if (status === 'blocked') return false;
+          if (status === 'absent') { qrJobs.delete(name); job = null; }
+          else job.initial = false;
+        }
+        if (!job && exists(name)) {
+          if (settings().qrPending?.includes(name)) return false;
+          continue; // user-owned, including empty sets
+        }
+        if (!job) {
+          if (typeof api.getSetByName === 'function') {
+            const disk = await readDisk();
+            if (disk.some(x=>x?.name===name) || exists(name) || api.getSetByName(name)) return false;
+          }
+          job = { initial:true, set:null, snapshot:'[]' };
+          qrJobs.set(name,job);
+          mark();
+          try {
+            // ST 1.20.1 registers the new object synchronously, then awaits its first save.
+            const creating = api.createSet(name,{});
+            const registered = api.getSetByName?.(name);
+            if (Array.isArray(registered?.qrList) && !registered.qrList.length) {
+              job.set = registered;
+              job.empty = JSON.stringify(registered);
+            }
+            const created = await creating;
+            if (created !== job.set || !job.set || !active(name,job)) return false;
+            job.initial = false;
+          } catch (error) {
+            // Keep the job pending even if the read also fails. Retry rechecks both sides.
+            await reconcile(name,job);
+            throw error;
+          }
+        }
+        if (!active(name,job)) return false;
+        const list = job.set.qrList;
+        if (list.length > plan.length || !list.every((row,i)=>matchesQr(row,plan[i]))) return false;
+        while (list.length < plan.length) {
+          const i = list.length, { label, message, title } = plan[i];
+          if (!active(name,job)) return false;
+          try {
+            await api.createQuickReply(name,label,{message,title});
+          } finally {
+            // A provider can insert the row before reporting an error.
+            if (list.length === i+1 && matchesQr(list[i],plan[i]) &&
+                JSON.stringify(qrRows(job.set).slice(0,i)) === job.snapshot) {
+              job.snapshot = JSON.stringify(qrRows(job.set));
+            }
+          }
+          if (list.length !== i+1 || !active(name,job)) return false;
+        }
+        if (typeof job.set.save !== 'function' || await job.set.save() === false || !active(name,job)) return false;
+      }
+      if (!qrJobs.size) return false;
+      // QuickReplySet.save may resolve on an HTTP error. Verify the saved definitions independently.
+      const disk = await readDisk();
+      if (settings().qrPending?.some(name => !qrJobs.has(name))) return false;
+      for (const [name,job] of qrJobs) {
+        const copies = disk.filter(x => x?.name === name);
+        if (job.initial || !active(name,job) || copies.length !== 1 || JSON.stringify(qrRows(copies[0])) !== job.snapshot) return false;
+      }
+      const s = settings();
+      delete s.qrPending;
+      s.qrInit = true;
+      ctx().saveSettingsDebounced();
+      qrJobs.clear();
       syncSettings();
       return true;
     } catch (e) { console.error('[THE COMPANY Companion] QR 세트 생성 실패', e); return false; }
+    finally { qrBusy = false; }
   }
 
   // ───── 설정 화면 ─────
@@ -740,6 +842,15 @@
         </div>
       </div>`;
     host.append(box);
+    const qr = document.createElement('button');
+    qr.style.cssText = 'width:100%;white-space:normal;overflow-wrap:anywhere;height:auto';
+    qr.type = 'button'; qr.className = 'menu_button'; qr.textContent = 'QR 만들기 · 중단된 작업 재시도';
+    qr.onclick = async () => {
+      qr.disabled = true;
+      try { qr.textContent = await makeQrSets(true) ? 'QR 목록에서 사용할 세트를 켜 주세요' : '기존 세트 또는 저장 미확인 · QR 목록 확인 후 재시도'; }
+      finally { qr.disabled = false; }
+    };
+    box.querySelector('.tc-sheet').append(qr);
     box.querySelectorAll('input[data-k]').forEach(inp => {
       inp.addEventListener('change', () => { settings()[inp.dataset.k] = inp.checked; ctx().saveSettingsDebounced(); refresh(); });
     });
@@ -757,12 +868,12 @@
 
   function init() {
     const c = ctx();
-    setTimeout(() => makeQrSets(false), 1500);
+
     const ev = c.event_types || c.eventTypes;
     addSettings();
     roll();
     for (const name of ['CHAT_CHANGED', 'MESSAGE_RECEIVED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'MESSAGE_UPDATED', 'CHARACTER_MESSAGE_RENDERED', 'MORE_MESSAGES_LOADED']) {
-      if (ev[name]) c.eventSource.on(ev[name], () => { setTimeout(refresh, 0); setTimeout(drawFallback, 120); setTimeout(decorate, 160); });
+      if (ev[name]) c.eventSource.on(ev[name], () => { if (name === 'CHAT_CHANGED') redo = false; setTimeout(refresh, 0); setTimeout(drawFallback, 120); setTimeout(decorate, 160); });
     }
     if (ev.GENERATION_STARTED) {
       c.eventSource.on(ev.GENERATION_STARTED, (type, _opts, dryRun) => {
@@ -773,7 +884,7 @@
         if (settings().dice && phase === 'reply') roll();
         readLatest(); applyPrompt(); render();
       });
-      for (const name of ['GENERATION_ENDED', 'GENERATION_STOPPED']) if (ev[name]) c.eventSource.on(ev[name], () => { phase = 'idle'; redo = false; applyPrompt(); });
+      for (const name of ['GENERATION_ENDED', 'GENERATION_STOPPED']) if (ev[name]) c.eventSource.on(ev[name], () => { phase = 'idle'; redo = false; readLatest(); applyPrompt(); });
     }
     refresh();
   }
